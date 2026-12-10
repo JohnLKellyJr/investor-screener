@@ -23,7 +23,28 @@
   };
 
   const app = document.getElementById("app");
-  const state = { base: null, buffett: null, details: {}, filter: null, search: "", sort: null, koSearch: "" };
+  const state = { base: null, buffett: null, details: {}, filter: null, search: "", sort: null, koSearch: "",
+    hidden: new Set(JSON.parse(localStorage.getItem("hiddenSectors") || "[]")) };
+  const visible = (c) => !state.hidden.has(c.sector_group || "Other");
+  function saveHidden() { localStorage.setItem("hiddenSectors", JSON.stringify([...state.hidden])); }
+
+  function sectorPicker(d) {
+    const sectors = d.sectors || [...new Set(d.companies.map((c) => c.sector_group || "Other"))].sort();
+    const counts = {};
+    d.companies.forEach((c) => { const g = c.sector_group || "Other"; counts[g] = (counts[g] || 0) + 1; });
+    const n = state.hidden.size;
+    return `<details class="sectors"><summary>Sectors${n ? ` (${n} hidden)` : ""}</summary>
+      <div class="sector-panel"><p class="note" style="margin-top:0">Untick sectors outside your circle of competence. Saved in this browser.</p>
+      ${sectors.map((g) => `<label><input type="checkbox" data-sector="${esc(g)}" ${state.hidden.has(g) ? "" : "checked"}> ${esc(g)} <span class="muted small">${counts[g] || 0}</span></label>`).join("")}
+      </div></details>`;
+  }
+  function wireSectorPicker(rerender) {
+    app.querySelectorAll("input[data-sector]").forEach((cb) => cb.addEventListener("change", () => {
+      if (cb.checked) state.hidden.delete(cb.dataset.sector); else state.hidden.add(cb.dataset.sector);
+      saveHidden();
+      rerender(true);
+    }));
+  }
 
   // ------------------------------------------------------------------ utils
   const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -111,7 +132,8 @@
         return `<section class="card col soon"><header><span style="font-weight:650">${esc(m.name)}</span><div class="style">${esc(m.style)}</div></header>
           <div class="empty">Coming soon</div></section>`;
       }
-      const items = d.top10.map((t, i) => {
+      const top = d.companies.filter((c) => c.verdict_rank <= 3 && visible(c)).slice(0, 10).map((c) => c.ticker);
+      const items = top.map((t, i) => {
         const c = byTicker[t];
         return `<li><a href="#/buffett/${encodeURIComponent(t)}"><span class="rank">${i + 1}</span>
           <span><span class="tk">${esc(t)}</span> ${verdictPill(c.verdict)}<span class="nm">${esc(c.name)}</span></span></a></li>`;
@@ -123,15 +145,15 @@
       <p class="lede">Each column is one investor's rules applied to US stocks over $300M. Columns are never blended. Click a column or ticker for the reasoning.</p>
       ${marketCards(d)}
       <div class="grid board">${cols}</div>
-      <p class="note">Buffett column: Wonderful companies (quality score 80+) that passed every knockout, best price first.</p>`;
+      <p class="note">Buffett column: Wonderful companies (quality score 80+) that passed every knockout, best price first.${state.hidden.size ? ` Hiding ${state.hidden.size} sector(s); change this on the Buffett page.` : ""}</p>`;
   }
 
   // ------------------------------------------------------------------ Buffett module view
-  async function renderModule() {
+  async function renderModule(keepSectorsOpen) {
     const d = await loadBuffett();
     if (!d) return emptyState();
     const cells = {};
-    d.companies.forEach((c) => {
+    d.companies.filter(visible).forEach((c) => {
       const k = c.quality_grade + "|" + (c.price_rating || "");
       cells[k] = (cells[k] || 0) + 1;
     });
@@ -151,13 +173,14 @@
 
     app.innerHTML = `<div class="crumbs"><a href="#/">Leaderboard</a> / Warren Buffett</div>
       <h1>Warren Buffett</h1>
-      <p class="lede">${esc(d.question)} Quality and price are scored separately, then combined in the matrix. <a href="https://github.com/JohnLKellyJr/investor-screener/blob/main/docs/modules/buffett.md" target="_blank" rel="noopener">Read the rules</a>.</p>
+      <p class="lede">${esc(d.question)} Quality and price are scored separately, then combined in the matrix. The list ranks quality first and price second. <a href="https://github.com/JohnLKellyJr/investor-screener/blob/main/docs/modules/buffett.md" target="_blank" rel="noopener">Read the rules</a>.</p>
       ${marketCards(d)}
       <h2>The Buffett matrix</h2>
       <div class="matrix">${matrix}</div>
       <div class="card section">
         <div class="toolbar">
           <input id="q" type="search" placeholder="Search ticker or name" value="${esc(state.search)}">
+          ${sectorPicker(d)}
           ${state.filter ? `<button id="clear" class="pill neutral" style="border:0;cursor:pointer">${esc(verdictOf[state.filter])} ✕</button>` : ""}
           <span class="muted small" id="count"></span>
         </div>
@@ -188,6 +211,8 @@
       state.sort = state.sort && state.sort.key === key ? { key, dir: -state.sort.dir } : { key, dir: key === "ticker" ? 1 : -1 };
       fillTable(d);
     }));
+    wireSectorPicker((open) => { renderModule(open); });
+    if (keepSectorsOpen) { const det = app.querySelector("details.sectors"); if (det) det.open = true; }
     fillTable(d);
     fillKnocked(d);
   }
@@ -199,7 +224,7 @@
   }
 
   function fillTable(d) {
-    let rows = d.companies.filter((c) => matches(c, state.search));
+    let rows = d.companies.filter((c) => matches(c, state.search) && visible(c));
     if (state.filter) rows = rows.filter((c) => c.quality_grade + "|" + (c.price_rating || "") === state.filter);
     if (state.sort) {
       const { key, dir } = state.sort;
@@ -214,7 +239,7 @@
     const tb = document.querySelector("#tbl tbody");
     tb.innerHTML = rows.map((c, i) => `<tr class="link" data-t="${esc(c.ticker)}">
       <td class="muted small">${i + 1}</td>
-      <td><b>${esc(c.ticker)}</b> <span class="muted small">${esc(c.name)}</span></td>
+      <td><b>${esc(c.ticker)}</b> <span class="muted small">${esc(c.name)}</span><div class="muted small">${esc(c.sector_group || "")}</div></td>
       <td>${verdictPill(c.verdict)}${c.returns_declining ? ' <span class="pill mid" title="Recent returns are well below the 10-year median">Returns declining</span>' : ""}</td>
       <td class="num">${c.quality_score.toFixed(0)}<span class="bar"><i style="width:${Math.max(0, Math.min(100, c.quality_score))}%"></i></span></td>
       <td class="small">${esc(c.price_rating || "–")}</td>
@@ -225,7 +250,7 @@
   }
 
   function fillKnocked(d) {
-    const rows = d.knocked_out.filter((c) => matches(c, state.koSearch)).slice(0, state.koSearch ? 200 : 25);
+    const rows = d.knocked_out.filter((c) => matches(c, state.koSearch) && visible(c)).slice(0, state.koSearch ? 200 : 25);
     const tb = document.querySelector("#ko tbody");
     tb.innerHTML = rows.map((c) => `<tr class="link" data-t="${esc(c.ticker)}"><td><b>${esc(c.ticker)}</b> <span class="muted small">${esc(c.name)}</span></td>
       <td class="small">${c.failed_knockouts.map(esc).join(", ")}</td><td class="num">${money(c.market_cap)}</td></tr>`).join("")
@@ -276,12 +301,12 @@
     const hist = c.history.map((h) => `<tr><td>${h.fy}</td><td class="num">${money(h.revenue)}</td><td class="num">${money(h.net_income)}</td>
       <td class="num">${h.eps == null ? "–" : h.eps.toFixed(2)}</td><td class="num">${pct(h.gross_margin, 0)}</td>
       <td class="num">${pct(isFin ? h.roe : h.roic, 0)}</td><td class="num">${money(h.free_cash_flow)}</td><td class="num">${money(h.owner_earnings)}</td></tr>`).join("");
-    const edgar = c.cik ? `https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&CIK=${c.cik}&type=10-K` : null;
+    const edgar = c.latest_10k_url || (c.cik ? `https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&CIK=${c.cik}&type=10-K` : null);
 
     app.innerHTML = `<div class="crumbs"><a href="#/">Leaderboard</a> / <a href="#/buffett">Warren Buffett</a> / ${esc(c.ticker)}</div>
       <div class="head">
         <div><h1>${esc(c.name)} <span class="muted" style="font-weight:500">${esc(c.ticker)}</span></h1>
-          <div class="muted small">${esc(c.exchange)}${c.sector ? " · " + esc(c.sector) : ""} · ${c.years_of_data} years of SEC data · FY${c.latest_fiscal_year}${edgar ? ` · <a href="${edgar}" target="_blank" rel="noopener">10-K filings</a>` : ""}</div></div>
+          <div class="muted small">${esc(c.exchange)}${c.sector ? " · " + esc(c.sector) : ""} · ${c.years_of_data} years of SEC data · FY${c.latest_fiscal_year}${edgar ? ` · <a href="${esc(edgar)}" target="_blank" rel="noopener">${c.latest_10k_url ? "Latest 10-K (annual report)" : "10-K filings"}</a>` : ""}</div></div>
         <div style="text-align:right">${c.passed_knockouts ? verdictPill(c.verdict, "verdict") : `<span class="pill bad verdict">Knocked out</span>`}
           <div class="muted small" style="margin-top:6px">${price(c.price)} · ${money(c.market_cap)} market cap · ${fmtDate(c.price_as_of)}</div></div>
       </div>

@@ -59,6 +59,7 @@ FIELDS: dict[str, tuple[str, list[str], str, str]] = {
         "NetCashProvidedByUsedInOperatingActivitiesContinuingOperations",
     ], "USD", DURATION),
     "sbc": ("us-gaap", ["ShareBasedCompensation", "AllocatedShareBasedCompensationExpense"], "USD", DURATION),
+    "buybacks": ("us-gaap", ["PaymentsForRepurchaseOfCommonStock", "PaymentsForRepurchaseOfEquity"], "USD", DURATION),
     "dividends": ("us-gaap", ["PaymentsOfDividendsCommonStock", "PaymentsOfDividends", "DividendsCommonStockCash", "DividendsCommonStock"], "USD", DURATION),
     # Balance sheet (instants)
     "equity": ("us-gaap", ["StockholdersEquity", "StockholdersEquityIncludingPortionAttributableToNoncontrollingInterest"], "USD", INSTANT),

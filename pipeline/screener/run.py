@@ -24,12 +24,13 @@ from .http import Fetcher
 from .macro import FRED_HOSTS, Macro
 from .prices import PRICE_HOSTS, PRICE_RETRIES, PRICE_TIMEOUTS, Prices
 from .sec import SEC, SEC_HOSTS
+from .sectors import SECTORS, sector_group
 
 log = logging.getLogger("screener")
 
 ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_TREASURY = 0.045
-TABLE_VERSION = 2
+TABLE_VERSION = 3
 
 
 def load_yaml(path: Path) -> dict:
@@ -105,12 +106,20 @@ def summary_row(res: dict) -> dict:
         "ratings": {m["key"]: m["rating"] for m in res["metrics"]},
         "value_range": v.get("value_range"),
         "returns_declining": bool(res.get("warnings")),
+        "sector_group": res.get("sector_group", "Other"),
     }
 
 
+QUALITY_ORDER = {"Wonderful": 0, "Good/Fair": 1, "Fails": 2}
+PRICE_ORDER = {"Amazing price": 0, "Fair price": 1, "Full price": 2}
+
+
 def sort_key(row: dict):
+    """Quality first, price second: a wonderful company at a full price ranks above a
+    mediocre one at a bargain price."""
     mos = row.get("margin_of_safety")
-    return (row["verdict_rank"], -row["quality_score"], -(mos if mos is not None else -9))
+    return (QUALITY_ORDER.get(row["quality_grade"], 3), PRICE_ORDER.get(row.get("price_rating"), 3),
+            -row["quality_score"], -(mos if mos is not None else -9))
 
 
 def write_output(out_dir: Path, results: list[dict], meta: dict) -> dict:
@@ -139,6 +148,7 @@ def write_output(out_dir: Path, results: list[dict], meta: dict) -> dict:
         **meta,
         "counts": {**meta.get("counts", {}), "passed_knockouts": len(passed), "knocked_out": len(failed), "verdicts": verdict_counts},
         "top10": [r["ticker"] for r in rows if r["verdict_rank"] <= 3][:10],
+        "sectors": SECTORS,
         "companies": rows,
         "knocked_out": knocked,
     }
@@ -249,6 +259,9 @@ def main(argv=None) -> int:
         ))
         if shares_note:
             res["notes"].append(shares_note)
+        res["sic"] = prof.sic
+        res["sector_group"] = sector_group(prof.sic)
+        res["latest_10k_url"] = prof.latest_10k_url
         res["price_source"] = ph.source
         res["cik"] = listing.cik
         return ("scored", res)

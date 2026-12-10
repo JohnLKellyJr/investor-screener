@@ -435,6 +435,27 @@ def growth_metrics(rows, ten):
     return M
 
 
+def buyback_timing(rows, ph):
+    """Weighted P/E at which the company bought back stock, divided by its median P/E.
+    Below 1 means it bought more when shares were cheap. Needs 3+ years of buybacks."""
+    if ph is None:
+        return None, None, None
+    pes, spend = [], []
+    for r in rows[-10:]:
+        eps, b = r.get("eps_diluted"), r.get("buybacks") or 0
+        px = ph.close_on_or_before(r["fy_end"])
+        if eps and eps > 0 and px:
+            pes.append(px / eps)
+            if b > 0:
+                spend.append((b, px / eps))
+    if len(spend) < 3 or len(pes) < 5:
+        return None, None, "Few or no buybacks in the last 10 years" if len(spend) < 3 else None
+    weighted = sum(b * pe for b, pe in spend) / sum(b for b, _ in spend)
+    usual = median(pes)
+    ratio = weighted / usual
+    return ratio, f"{weighted:.1f}× vs {usual:.1f}× median", None
+
+
 def capital_allocation_metrics(inp, rows, market_cap):
     M = []
     cat = "Capital allocation"
@@ -445,6 +466,29 @@ def capital_allocation_metrics(inp, rows, market_cap):
     rating = NA if change is None else IDEAL if change < -0.05 else OK if change <= 0.02 else POOR
     M.append(metric("share_change_5y", "Share count change (5 years)", cat, change, rating, pct(change),
                     "Ideal down >5% · OK roughly flat (−5% to +2%) · Poor rising"))
+
+    # Management signals from SEC data
+    change10 = None
+    if len(sh) >= 11 and sh[-1] and sh[-11]:
+        change10 = sh[-1] / sh[-11] - 1
+    elif len(sh) >= 8 and sh[-1] and sh[0]:
+        change10 = sh[-1] / sh[0] - 1
+    rating = NA if change10 is None else IDEAL if change10 < -0.10 else OK if change10 <= 0.04 else POOR
+    M.append(metric("share_change_10y", "Share count change (10 years)", cat, change10, rating, pct(change10),
+                    "Ideal down >10% · OK −10% to +4% · Poor rising (dilution)"))
+
+    ni3 = [(r.get("sbc") or 0, r.get("net_income")) for r in rows[-3:] if r.get("net_income")]
+    ni_sum = sum(n for _, n in ni3)
+    sbc_ni = (sum(s for s, _ in ni3) / ni_sum) if ni3 and ni_sum > 0 else None
+    M.append(metric("sbc_to_earnings", "Stock pay ÷ net income (3-year)", cat, sbc_ni,
+                    band(sbc_ni, 0.05, 0.15, higher_is_better=False), pct(sbc_ni, 0),
+                    "Ideal <5% · OK 5–15% · Poor >15% of profits paid in stock"))
+
+    timing, t_disp, t_note = buyback_timing(rows, inp.price_history)
+    t_rating = NA if timing is None else IDEAL if timing <= 0.95 else OK if timing <= 1.05 else POOR
+    M.append(metric("buyback_timing", "Buyback timing (P/E paid vs. usual)", cat, timing, t_rating, t_disp,
+                    "Ideal: buys back more when the P/E is low · OK: no pattern · Poor: buys more when expensive",
+                    t_note))
 
     # $1 test
     val, disp, note = None, None, None
@@ -511,6 +555,7 @@ def score(metrics):
     for m in metrics:
         if m["rating"] in POINTS:
             by_cat.setdefault(m["category"], []).append(POINTS[m["rating"]])
+    by_cat = {c: p for c, p in by_cat.items() if c in CATEGORY_WEIGHTS}
     total_w = sum(CATEGORY_WEIGHTS[c] for c in by_cat)
     if not total_w:
         return 0.0

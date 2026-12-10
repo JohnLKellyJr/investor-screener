@@ -35,6 +35,9 @@ Each metric in the detail view is rated **Ideal** (full points), **OK** (partial
 | | Stock pay ÷ revenue | <2% | 2–5% | >5% |
 | **Capital allocation (15)** | Net change in share count over 5 years | Down >5% | Roughly flat | Rising |
 | | **$1 test:** market value gained per $1 of profit kept in the business over 5 years | ≥ $1.50 | $1–1.50 | < $1 |
+| | Share count change over 10 years (dilution check) | Down >10% | −10% to +4% | Rising more |
+| | Stock pay ÷ net income (3 years) | <5% | 5–15% | >15% |
+| | Buyback timing: average P/E paid on buybacks ÷ 10-year median P/E | ≤0.95 (buys when cheap) | 0.95–1.05 | >1.05 (buys when expensive) |
 
 **Grading:** a score of **80+ = Wonderful**, **60–79 = Good/Fair company**, and **under 60 = Fails**.
 
@@ -109,4 +112,8 @@ The spec leaves a few details open. The code (`pipeline/screener/buffett.py`) se
 - **Value range:** shown next to the intrinsic value. For operating companies it spans the three methods (the median is used). For banks and insurers it is the book-value formula run on both the last 3 years' ROE and the 10-year median ROE (the median is used).
 - **Manual checklist:** answers live in `config/buffett_overrides.yaml`. A "no" lowers the quality grade one step (Wonderful → Good/Fair → Fails).
 - **Buffett Indicator:** FRED no longer carries the Wilshire 5000, so market value is the Fed's quarterly nonfinancial corporate equities series (`NCBEILQ027S`). The gauge shows where today's reading sits in that series' own history since 1945.
+- **Ranking:** quality first, price second. The table sorts by quality grade (Wonderful → Good/Fair → Fails), then price rating, then quality score, so a cheap mediocre business never outranks a wonderful one.
+- **Sector filter:** each company gets a broad sector from its SEC SIC code. The page lets you hide sectors outside your circle of competence (saved in your browser); the leaderboard and matrix follow it.
+- **Buyback timing** needs at least 3 years of buybacks and 5 years with a positive P/E; otherwise it is n/a.
+- **Insider ownership** is not scored: it lives in proxy statements and Form 4 filings that free structured data doesn't cover well. The detail page links the latest 10-K for reading the letter yourself.
 - **Leaderboard column:** Wonderful companies that passed every knockout, ordered Strong buy candidate → Buffett buy zone → Watchlist, then by quality score.

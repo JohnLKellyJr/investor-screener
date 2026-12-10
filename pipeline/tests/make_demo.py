@@ -18,6 +18,7 @@ from screener import buffett  # noqa: E402
 from screener.financials import annual_table  # noqa: E402
 from screener.prices import PriceHistory  # noqa: E402
 from screener.run import write_output  # noqa: E402
+from screener.sectors import SECTORS  # noqa: E402
 from synth import company, facts_from  # noqa: E402
 
 NAMES = ["Alder Brands", "Beacon Payments", "Cedar Rail", "Delta Tools", "Ember Foods", "Fjord Software",
@@ -45,6 +46,7 @@ def main(out: str) -> None:
             ticker=f"DEM{chr(65 + i)}", name=f"{name} (fictional)", kind=kind, rows=rows, price=ph.price, price_as_of=ph.as_of,
             shares_outstanding=rows[-1]["shares_diluted"], price_history=ph, treasury_10y=0.043,
             restatements=[], auditor_changes=[], amended_10k=[], exchange="NYSE", sector="Demo sector"))
+        res["sector_group"] = ["Technology", "Financials", "Industrials", "Consumer Staples", "Health Care"][i % 5]
         results.append(res)
     write_output(Path(out), results, {
         "demo": True, "generated_at": "2025-12-01T12:00:00+00:00",
