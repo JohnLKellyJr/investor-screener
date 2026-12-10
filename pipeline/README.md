@@ -18,7 +18,7 @@ It needs one repository secret, `SEC_USER_AGENT`, set to a name plus a contact e
 
 ## Steps (Buffett module)
 
-1. **Macro:** 10-year Treasury yield (FRED `DGS10`) and the Buffett Indicator (FRED Z.1 corporate equities market value ÷ `GDP`), from FRED's keyless CSV download.
+1. **Macro:** 10-year Treasury yield (FRED `DGS10`) and the Buffett Indicator (FRED `NCBEILQ027S` nonfinancial corporate equities ÷ `GDP`), from FRED's keyless CSV download.
 2. **Listings:** SEC `company_tickers_exchange.json`, NYSE and Nasdaq only, one ticker per company.
 3. **Pre-filter:** SEC XBRL frames for last calendar year's net income. A loss fails the "no loss in 5 years" knockout, so those are skipped early.
 4. **Profile:** SEC submissions give the SIC code (banks, insurers, REITs, utilities, SPACs) and filing history (8-K item 4.02 non-reliance notices, 8-K item 4.01 auditor changes, 10-K/A amendments).
