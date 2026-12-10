@@ -17,11 +17,12 @@ from .http import Fetcher
 
 log = logging.getLogger(__name__)
 
-# Market value of US corporate equities, millions of dollars, quarterly. Tried in order.
+# Market value of US nonfinancial corporate equities, millions of dollars, quarterly. Tried in order.
+# Not the all-sector series (BOGZ1LM893064105Q): it also counts financial firms and closely held
+# companies, which puts the ratio near 380% instead of the ~200% people usually quote.
 MARKET_VALUE_SERIES = [
-    "BOGZ1LM893064105Q",  # all sectors; corporate equities; liability, market value
-    "NCBEELQ027S",        # nonfinancial corporate business; corporate equities; liability
-    "BOGZ1FL893064105Q",
+    "NCBEILQ027S",        # nonfinancial corporate business; corporate equities; liability (the usual proxy)
+    "BOGZ1LM103164103Q",  # same series under its Z.1 code
 ]
 
 FRED_CSV = "https://fred.stlouisfed.org/graph/fredgraph.csv"

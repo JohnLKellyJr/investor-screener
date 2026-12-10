@@ -87,7 +87,7 @@
       ? `<div class="card stat"><div class="label">Buffett Indicator (market value ÷ GDP)</div>
           <div class="value">${(bi.value * 100).toFixed(0)}%</div>
           <div class="gauge" title="Percentile of history since ${esc((bi.series_start || "").slice(0, 4))}"><i style="left:calc(${bi.percentile}% - 1px)"></i></div>
-          <div class="sub"><b>${esc(bi.zone)}</b>: higher than ${bi.percentile.toFixed(0)}% of readings since ${esc((bi.series_start || "1945").slice(0, 4))} · avg ${(bi.historical_average * 100).toFixed(0)}% · ${fmtDate(bi.as_of)}</div></div>`
+          <div class="sub"><b>${esc(bi.zone)}</b>: at or above ${bi.percentile.toFixed(0)}% of readings since ${esc((bi.series_start || "1945").slice(0, 4))} · avg ${(bi.historical_average * 100).toFixed(0)}% · ${fmtDate(bi.as_of)}</div></div>`
       : `<div class="card stat"><div class="label">Buffett Indicator</div><div class="value">–</div><div class="sub">Not available this run</div></div>`;
     const c = d.counts || {};
     return `<div class="grid stats">
