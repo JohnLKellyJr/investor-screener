@@ -215,7 +215,7 @@
     tb.innerHTML = rows.map((c, i) => `<tr class="link" data-t="${esc(c.ticker)}">
       <td class="muted small">${i + 1}</td>
       <td><b>${esc(c.ticker)}</b> <span class="muted small">${esc(c.name)}</span></td>
-      <td>${verdictPill(c.verdict)}</td>
+      <td>${verdictPill(c.verdict)}${c.returns_declining ? ' <span class="pill mid" title="Recent returns are well below the 10-year median">Returns declining</span>' : ""}</td>
       <td class="num">${c.quality_score.toFixed(0)}<span class="bar"><i style="width:${Math.max(0, Math.min(100, c.quality_score))}%"></i></span></td>
       <td class="small">${esc(c.price_rating || "–")}</td>
       <td class="num">${pct(c.margin_of_safety, 0)}</td>
@@ -285,10 +285,11 @@
         <div style="text-align:right">${c.passed_knockouts ? verdictPill(c.verdict, "verdict") : `<span class="pill bad verdict">Knocked out</span>`}
           <div class="muted small" style="margin-top:6px">${price(c.price)} · ${money(c.market_cap)} market cap · ${fmtDate(c.price_as_of)}</div></div>
       </div>
+      ${(c.warnings || []).map((w) => `<div class="warn">⚠ ${esc(w)}</div>`).join("")}
       <div class="grid stats">
         <div class="card stat"><div class="label">Quality score</div><div class="value">${c.quality_score.toFixed(0)} / 100</div><div class="sub">${esc(c.quality_grade)} · 80+ is Wonderful</div></div>
         <div class="card stat"><div class="label">Price</div><div class="value" style="font-size:22px">${esc(v.rating || "Not priced")}</div><div class="sub">Margin of safety ${pct(v.margin_of_safety, 0)}</div></div>
-        <div class="card stat"><div class="label">Intrinsic value (median of methods)</div><div class="value">${money(v.intrinsic_value)}</div><div class="sub">vs. ${money(c.market_cap)} market value</div></div>
+        <div class="card stat"><div class="label">Intrinsic value${(v.methods || []).length > 1 ? " (median of methods)" : ""}</div><div class="value">${money(v.intrinsic_value)}</div><div class="sub">${v.value_range ? `Range ${money(v.value_range[0])}–${money(v.value_range[1])} · ` : ""}vs. ${money(c.market_cap)} market value</div></div>
         <div class="card stat"><div class="label">${isFin ? "Earnings yield" : "Owner-earnings yield"}</div><div class="value">${pct(v.owner_earnings_yield)}</div><div class="sub">10-year Treasury ${pct(v.treasury_10y, 2)}</div></div>
       </div>
       <div class="grid two section">
@@ -296,6 +297,7 @@
         <div class="card"><h2>Is it cheap?</h2>
           <table class="metrics"><tbody>${priceLines}</tbody></table>
           <div style="margin-top:12px">${methods || '<p class="muted">Not valued.</p>'}</div>
+          ${v.range_detail ? `<p class="note">Value range: ${esc(v.range_detail)}.</p>` : v.value_range ? `<p class="note">Value range across the methods: ${money(v.value_range[0])} to ${money(v.value_range[1])}; the median is used.</p>` : ""}
           ${(v.notes || []).map((n) => `<p class="note">${esc(n)}</p>`).join("")}
         </div>
       </div>

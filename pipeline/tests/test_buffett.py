@@ -288,3 +288,27 @@ def test_listings_prefer_common_stock():
         [3, "Only Pref", "XYZ-PB", "NYSE"], [4, "OTC Co", "OTCX", "OTC"]]}
     got = {l.cik: l.ticker for l in parse_listings(payload)}
     assert got == {1: "ANG", 2: "BRK-B"}
+
+
+def test_return_trend_flags_decline():
+    assert buffett.return_trend([0.20] * 7 + [0.13, 0.12, 0.14])[2] is True
+    assert buffett.return_trend([0.20] * 7 + [0.18, 0.19, 0.18])[2] is False   # small dip
+    assert buffett.return_trend([0.04] * 7 + [0.02, 0.02, 0.02])[2] is False   # under 3 points
+
+
+def test_financial_value_range_and_warning():
+    rows = annual_table(facts_from(company(start_year=2015, years=11)))
+    for r in rows[-3:]:
+        r["net_income"] *= 0.4        # profits fall in the last 3 years
+    res = buffett.evaluate(inputs(rows, price=30, kind="insurer"))
+    lo, hi = res["valuation"]["value_range"]
+    assert lo < hi and hi == pytest.approx(res["valuation"]["intrinsic_value"])
+    assert res["warnings"] and "Returns declining" in res["warnings"][0]
+
+
+def test_company_value_range_spans_methods():
+    rows = annual_table(facts_from(company(start_year=2015, years=11)))
+    res = buffett.evaluate(inputs(rows, price=50, ph=flat_prices(50)))
+    vals = [m["value"] for m in res["valuation"]["methods"]]
+    assert res["valuation"]["value_range"] == [min(vals), max(vals)]
+    assert res["warnings"] == []

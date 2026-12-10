@@ -90,6 +90,16 @@ def smoothed_cagr(series, years_apart=None):
     return cagr(sum(head) / len(head), sum(tail) / len(tail), n - 2)
 
 
+def return_trend(series):
+    """(10-year median, last-3-year average, declining?) for a series of yearly returns.
+    Declining means the recent average is more than 3 points and more than 20% below the median."""
+    med = median(series[-10:])
+    recent_vals = _clean(series[-3:])
+    recent = sum(recent_vals) / len(recent_vals) if recent_vals else None
+    declining = bool(med and recent is not None and med > 0 and recent < med - 0.03 and recent < 0.8 * med)
+    return med, recent, declining
+
+
 def band(value, ideal, ok, higher_is_better=True):
     """Rate a value: Ideal if beyond `ideal`, OK if beyond `ok`, else Poor."""
     if value is None:
@@ -300,6 +310,15 @@ def evaluate(inp: Inputs) -> dict:
     if passed and price.get("rating"):
         verdict, rank = MATRIX[(quality_grade, price["rating"])]
 
+    warnings = []
+    label, series = ("ROE", roe) if financial else ("ROIC", roic)
+    med_r, recent_r, falling = return_trend(series)
+    if falling:
+        tail = ("The value uses the 10-year median; the range shows it on recent returns." if financial
+                else "Check whether the business is losing its edge; the quality score uses the 10-year record.")
+        warnings.append(f"Returns declining: {label} averaged {pct(recent_r)} over the last 3 years, "
+                        f"against a 10-year median of {pct(med_r)}. {tail}")
+
     latest = ten[-1] if ten else {}
     return {
         "ticker": inp.ticker,
@@ -322,6 +341,7 @@ def evaluate(inp: Inputs) -> dict:
         "verdict_rank": rank,
         "manual_checklist": manual,
         "notes": notes,
+        "warnings": warnings,
         "history": history_table(ten, roic, roe),
     }
 
@@ -553,8 +573,10 @@ def _finish_price(methods, market_cap, oey, t, oey_label, notes):
                NA if oey is None else IDEAL if oey >= amazing_yield else OK if oey >= t + 0.02 else POOR,
                pct(oey), f"Ideal ≥{pct(amazing_yield)} (2× Treasury) · OK ≥{pct(t + 0.02)} (Treasury + 2%) · Poor below"),
     ]
+    value_range = [min(values), max(values)] if len(values) > 1 else None
     return {
         "intrinsic_value": intrinsic,
+        "value_range": value_range,
         "market_cap": market_cap,
         "margin_of_safety": mos,
         "owner_earnings_yield": oey,
@@ -648,6 +670,14 @@ def valuation_financial(inp, ten, roe, market_cap):
                           f"(ROE {pct(r_used)} − 3% growth) ÷ (10% − 3%); trades at {market_cap / book:.2f}× {label}" if book > 0 else "Book value not positive"}]
     out = _finish_price(methods, market_cap, ey, t, "Earnings yield", notes)
     out["price_to_book"] = market_cap / book if book > 0 else None
+    # Range: the same formula on the last 3 years' average ROE, next to the 10-year median.
+    _, recent_roe, _ = return_trend(roe)
+    if recent_roe is not None and book > 0:
+        r_recent = min(recent_roe, 0.25)
+        recent_value = book * max((r_recent - TERMINAL_GROWTH) / (DISCOUNT_RATE - TERMINAL_GROWTH), 0.0)
+        out["value_range"] = sorted([recent_value, intrinsic])
+        out["range_detail"] = (f"{money(recent_value)} using the last 3 years' ROE ({pct(r_recent)}) to "
+                               f"{money(intrinsic)} using the 10-year median ({pct(r_used)})")
     return out
 
 
