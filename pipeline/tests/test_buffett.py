@@ -382,3 +382,14 @@ def test_predecessor_config_loads():
     from pathlib import Path
     cfg = yaml.safe_load((Path(__file__).resolve().parents[2] / "config" / "predecessors.yaml").read_text())
     assert cfg["XOM"] == 34088
+
+
+def test_insurer_may_have_one_paper_loss_year():
+    from screener.buffett import insurer_paper_loss_ok
+    from screener.run import quick_profit_check
+    ni = [5, 6, 7, 8, 9, 10, -3, 12, 13, 14]
+    assert insurer_paper_loss_ok("insurer", ni)
+    assert not insurer_paper_loss_ok("company", ni)
+    assert not insurer_paper_loss_ok("insurer", [5, -1, 7, 8, 9, 10, -3, 12, 13, 14])
+    rows = [{"net_income": x} for x in ni]
+    assert quick_profit_check(rows, "insurer") and not quick_profit_check(rows, "company")

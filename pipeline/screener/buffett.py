@@ -215,6 +215,16 @@ class Inputs:
     sector: str = ""
 
 
+def insurer_paper_loss_ok(kind, ni) -> bool:
+    """Since 2018 (ASU 2016-01) insurers report unrealized gains and losses on stocks they hold
+    as net income, so a bad market year can show a loss with a healthy business underneath.
+    Allow insurers one loss year in the last ten."""
+    if kind != "insurer":
+        return False
+    vals = [x for x in ni[-10:] if x is not None]
+    return len(vals) >= 7 and sum(1 for x in vals if x <= 0) <= 1
+
+
 def evaluate(inp: Inputs) -> dict:
     rows = inp.rows[-11:]
     ten = rows[-10:]
@@ -235,10 +245,12 @@ def evaluate(inp: Inputs) -> dict:
 
     positives = sum(1 for x in ni if x is not None and x > 0)
     last5 = ni[-5:]
-    profit_ok = n_years >= 7 and positives >= n_years - 1 and all(x is not None and x > 0 for x in last5)
+    paper_loss = insurer_paper_loss_ok(inp.kind, ni)
+    profit_ok = n_years >= 7 and positives >= n_years - 1 and (all(x is not None and x > 0 for x in last5) or paper_loss)
     ko("profitable", "Profitable history", profit_ok,
        f"Profitable in {positives} of {n_years} years" + ("" if all(x is not None and x > 0 for x in last5) else "; loss in the last 5 years"),
-       "Net income positive in ≥9 of the last 10 years, no loss in the last 5")
+       "Net income positive in ≥9 of the last 10 years, no loss in the last 5 "
+       "(insurers may have one loss year, since stock-market swings in their portfolios now count as profit or loss)")
 
     if financial:
         med_roe = median(roe)
@@ -311,6 +323,10 @@ def evaluate(inp: Inputs) -> dict:
         verdict, rank = MATRIX[(quality_grade, price["rating"])]
 
     warnings = []
+    if paper_loss and not all(x is not None and x > 0 for x in last5):
+        warnings.append("One loss year allowed: insurers must count paper gains and losses on their stock "
+                        "holdings as profit, so a falling market can show a loss (Berkshire in 2022). "
+                        "Check operating earnings in the 10-K.")
     label, series = ("ROE", roe) if financial else ("ROIC", roic)
     med_r, recent_r, falling = return_trend(series)
     if falling:
