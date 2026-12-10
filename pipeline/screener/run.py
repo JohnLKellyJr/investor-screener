@@ -22,7 +22,7 @@ from . import buffett
 from .financials import annual_table, apply_splits, latest_shares_outstanding
 from .http import Fetcher
 from .macro import FRED_HOSTS, Macro
-from .prices import PRICE_HOSTS, PRICE_RETRIES, Prices
+from .prices import PRICE_HOSTS, PRICE_RETRIES, PRICE_TIMEOUTS, Prices
 from .sec import SEC, SEC_HOSTS
 
 log = logging.getLogger("screener")
@@ -163,7 +163,7 @@ def main(argv=None) -> int:
     overrides = {k.upper(): v for k, v in (load_yaml(ROOT / "config" / "buffett_overrides.yaml") or {}).items()}
 
     cache = Path(args.cache)
-    fetcher = Fetcher(ua, cache_dir=cache, min_interval={**SEC_HOSTS, **PRICE_HOSTS, **FRED_HOSTS}, retries=PRICE_RETRIES)
+    fetcher = Fetcher(ua, cache_dir=cache, min_interval={**SEC_HOSTS, **PRICE_HOSTS, **FRED_HOSTS}, retries=PRICE_RETRIES, timeouts=PRICE_TIMEOUTS)
     sec, prices, macro = SEC(fetcher), Prices(fetcher), Macro(fetcher)
 
     started = time.time()
@@ -171,6 +171,12 @@ def main(argv=None) -> int:
     treasury, treasury_date, treasury_note = (t10[0], t10[1], None) if t10 else (DEFAULT_TREASURY, None, "FRED unavailable; default 4.5% used")
     indicator = macro.buffett_indicator()
     log.info("10-year Treasury %.2f%% (%s); Buffett Indicator %s", treasury * 100, treasury_date, indicator and indicator["zone"])
+
+    probe = prices.probe()
+    log.info("Price source check (AAPL): %s", probe)
+    if all(v != "ok" for v in probe.values()):
+        log.error("No price source is reachable from this machine; stocks can't be valued. Stopping early.")
+        return 1
 
     listings = sec.listings()
     if args.tickers:
@@ -226,6 +232,7 @@ def main(argv=None) -> int:
         return ("scored", res)
 
     done = 0
+    last_log = time.time()
     with ThreadPoolExecutor(max_workers=args.workers) as pool:
         futures = {pool.submit(work, l): l for l in listings}
         for fut in as_completed(futures):
@@ -242,7 +249,8 @@ def main(argv=None) -> int:
             elif status == "excluded_type":
                 excluded_examples[payload] = excluded_examples.get(payload, 0) + 1
             done += 1
-            if done % 250 == 0:
+            if time.time() - last_log > 60:
+                last_log = time.time()
                 log.info("%d/%d done, %d scored; %s", done, len(listings), len(results),
                          {k: v for k, v in counts.items() if v})
                 log.info("HTTP: %s", fetcher.stats)
