@@ -29,7 +29,7 @@ log = logging.getLogger("screener")
 
 ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_TREASURY = 0.045
-TABLE_VERSION = 1
+TABLE_VERSION = 2
 
 
 def load_yaml(path: Path) -> dict:
@@ -75,6 +75,20 @@ def adjust_shares(shares: tuple | list | None, splits) -> float | None:
         if d > filed and ratio > 0:
             val *= ratio
     return val
+
+
+def choose_shares(cover_shares, rows, ph):
+    """Shares for market cap. Yahoo's market cap is preferred (it handles share classes);
+    otherwise the 10-K cover-page count, unless it disagrees with the annual diluted count by
+    more than 25%, which happens with multi-class companies."""
+    if getattr(ph, "market_cap", None) and ph.price:
+        return ph.market_cap / ph.price, None
+    diluted = next((r.get("shares_diluted") for r in reversed(rows) if r.get("shares_diluted")), None)
+    if cover_shares and (not diluted or 0.75 <= cover_shares / diluted <= 1.33):
+        return cover_shares, None
+    if diluted:
+        return diluted, "Market cap uses the latest annual diluted share count (cover-page count looked incomplete)."
+    return cover_shares, None
 
 
 def summary_row(res: dict) -> dict:
@@ -205,18 +219,20 @@ def main(argv=None) -> int:
         prof = sec.profile(listing.cik)
         if prof is None:
             return ("no_10k", None)
-        if not prof.files_10k:
-            return ("no_10k", None)
         if prof.kind in ("reit", "utility", "spac"):
             return ("excluded_type", prof.kind)
+        # SEC's "recent filings" list can miss the last 10-K for busy filers (lots of Form 4s),
+        # so the company facts decide whether 10-K data exists.
         rows, shares = cached_table(cache, sec, listing.cik, prof.latest_10k_filed)
-        if not rows or not quick_profit_check(rows):
+        if not rows:
+            return ("no_10k", None)
+        if not quick_profit_check(rows):
             return ("too_short_or_losses", None)
         ph = prices.history(listing.ticker)
         if ph is None:
             return ("no_price", None)
         apply_splits(rows, ph.splits)
-        shares_now = adjust_shares(shares, ph.splits) or rows[-1].get("shares_outstanding") or rows[-1].get("shares_diluted")
+        shares_now, shares_note = choose_shares(adjust_shares(shares, ph.splits), rows, ph)
         mcap = ph.price * shares_now if shares_now else None
         if not mcap or mcap < min_cap:
             return ("below_min_cap", None)
@@ -227,6 +243,8 @@ def main(argv=None) -> int:
             amended_10k=prof.amended_10k, overrides=overrides.get(listing.ticker.upper()),
             exchange=listing.exchange, sector=prof.sic_description,
         ))
+        if shares_note:
+            res["notes"].append(shares_note)
         res["price_source"] = ph.source
         res["cik"] = listing.cik
         return ("scored", res)
