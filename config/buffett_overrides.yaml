@@ -1,0 +1,10 @@
+# Manual checklist for the Buffett module (docs/modules/buffett.md, "Manual checklist").
+# The screen can't judge these. Fill them in for companies that pass the screen.
+# Answer yes / no (moat_type takes the moat's name). A "no" lowers the quality grade one step.
+#
+# Example:
+# KO:
+#   circle_of_competence: yes
+#   moat_type: brand
+#   ten_year_test: yes
+#   management: yes

@@ -1,0 +1,79 @@
+name: Buffett screener
+
+on:
+  schedule:
+    - cron: "30 23 * * 1-5"   # weekdays after the US close (23:30 UTC)
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+
+concurrency:
+  group: buffett-screener
+  cancel-in-progress: false
+
+jobs:
+  screen:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: pipeline/requirements.txt
+
+      - run: pip install -r pipeline/requirements.txt
+
+      - name: Unit tests
+        working-directory: pipeline
+        run: python -m pytest -q
+
+      # Extracted 10-K tables are cached between runs and only rebuilt after a new 10-K.
+      - uses: actions/cache@v4
+        with:
+          path: .cache
+          key: screener-cache-${{ github.run_id }}
+          restore-keys: screener-cache-
+
+      - name: Run the Buffett module
+        working-directory: pipeline
+        env:
+          SEC_USER_AGENT: ${{ secrets.SEC_USER_AGENT }}
+        run: python -m screener.run
+
+      - name: Commit results
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data/
+          if git diff --cached --quiet; then echo "No changes"; exit 0; fi
+          git commit -m "Update Buffett screener data $(date -u +%Y-%m-%d)"
+          git push
+
+      - name: Build site
+        run: |
+          mkdir -p _site
+          cp -r web/* _site/
+          cp -r data _site/data
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+
+  deploy:
+    # Needs GitHub Pages enabled (Settings > Pages > Source: GitHub Actions).
+    # Pages on a private repository needs a paid GitHub plan; the data is committed either way.
+    needs: screen
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
