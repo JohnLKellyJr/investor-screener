@@ -128,3 +128,15 @@ details.sectors summary::-webkit-details-marker { display: none; }
 .sector-panel { position: absolute; z-index: 10; top: 40px; left: 0; width: 290px; background: #fff; border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; box-shadow: 0 8px 24px rgba(16,24,40,.12); }
 .sector-panel label { display: flex; gap: 8px; align-items: center; padding: 3px 0; font-size: 14px; }
 .sector-panel label .muted { margin-left: auto; }
+
+/* Company logos: letter badge underneath, logo image on top when available */
+.logo { position: relative; flex: none; display: inline-flex; align-items: center; justify-content: center;
+  width: 24px; height: 24px; border-radius: 6px; background: #eef1f5; color: #5b6472;
+  font-size: 12px; font-weight: 650; overflow: hidden; vertical-align: middle; margin-right: 8px; }
+.logo img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; background: #fff; }
+.logo.big { width: 40px; height: 40px; border-radius: 9px; font-size: 18px; margin-right: 12px; }
+.co { display: flex; align-items: center; }
+.col li a { grid-template-columns: 22px 24px 1fr; }
+.col li a .logo { margin-right: 0; }
+.col li a > span:last-child { min-width: 0; }
+.col .nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

@@ -47,6 +47,10 @@
   }
 
   // ------------------------------------------------------------------ utils
+  // Company logo from a free, keyless logo service (by ticker). A letter badge sits underneath
+  // and shows when the service has no logo.
+  const LOGO_URL = (t) => "https://financialmodelingprep.com/image-stock/" + encodeURIComponent(t.replace(".", "-")) + ".png";
+  const logo = (t, big) => `<span class="logo${big ? " big" : ""}" aria-hidden="true">${esc((t || "?")[0])}<img src="${esc(LOGO_URL(t || ""))}" alt="" loading="lazy" onerror="this.remove()"></span>`;
   const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const pct = (x, d = 1) => (x == null ? "–" : (x * 100).toFixed(d) + "%");
   const money = (x) => {
@@ -136,7 +140,7 @@
       const items = top.map((t, i) => {
         const c = byTicker[t];
         return `<li><a href="#/buffett/${encodeURIComponent(t)}"><span class="rank">${i + 1}</span>
-          <span><span class="tk">${esc(t)}</span> ${verdictPill(c.verdict)}<span class="nm">${esc(c.name)}</span></span></a></li>`;
+          ${logo(t)}<span><span class="tk">${esc(t)}</span> ${verdictPill(c.verdict)}<span class="nm">${esc(c.name)}</span></span></a></li>`;
       }).join("");
       return `<section class="card col"><header><a href="#/buffett">${esc(m.name)}</a><div class="style">${esc(m.style)}</div></header>
         <ol>${items || `<li class="empty muted small" style="padding:16px">No wonderful companies passed today.</li>`}</ol></section>`;
@@ -239,7 +243,7 @@
     const tb = document.querySelector("#tbl tbody");
     tb.innerHTML = rows.map((c, i) => `<tr class="link" data-t="${esc(c.ticker)}">
       <td class="muted small">${i + 1}</td>
-      <td><b>${esc(c.ticker)}</b> <span class="muted small">${esc(c.name)}</span><div class="muted small">${esc(c.sector_group || "")}</div></td>
+      <td><div class="co">${logo(c.ticker)}<div><b>${esc(c.ticker)}</b> <span class="muted small">${esc(c.name)}</span><div class="muted small">${esc(c.sector_group || "")}</div></div></div></td>
       <td>${verdictPill(c.verdict)}${c.returns_declining ? ' <span class="pill mid" title="Recent returns are well below the 10-year median">Returns declining</span>' : ""}${c.share_count_changed ? ' <span class="pill mid" title="Share count changed a lot since the last annual report (merger or spin-off?)">Merger/spin-off?</span>' : ""}</td>
       <td class="num">${c.quality_score.toFixed(0)}<span class="bar"><i style="width:${Math.max(0, Math.min(100, c.quality_score))}%"></i></span></td>
       <td class="small">${esc(c.price_rating || "–")}</td>
@@ -252,7 +256,7 @@
   function fillKnocked(d) {
     const rows = d.knocked_out.filter((c) => matches(c, state.koSearch) && visible(c)).slice(0, state.koSearch ? 200 : 25);
     const tb = document.querySelector("#ko tbody");
-    tb.innerHTML = rows.map((c) => `<tr class="link" data-t="${esc(c.ticker)}"><td><b>${esc(c.ticker)}</b> <span class="muted small">${esc(c.name)}</span></td>
+    tb.innerHTML = rows.map((c) => `<tr class="link" data-t="${esc(c.ticker)}"><td><div class="co">${logo(c.ticker)}<div><b>${esc(c.ticker)}</b> <span class="muted small">${esc(c.name)}</span></div></div></td>
       <td class="small">${c.failed_knockouts.map(esc).join(", ")}</td><td class="num">${money(c.market_cap)}</td></tr>`).join("")
       || `<tr><td colspan="3" class="muted">None.</td></tr>`;
     tb.querySelectorAll("tr.link").forEach((tr) => tr.addEventListener("click", () => { location.hash = "#/buffett/" + encodeURIComponent(tr.dataset.t); }));
@@ -305,7 +309,7 @@
 
     app.innerHTML = `<div class="crumbs"><a href="#/">Leaderboard</a> / <a href="#/buffett">Warren Buffett</a> / ${esc(c.ticker)}</div>
       <div class="head">
-        <div><h1>${esc(c.name)} <span class="muted" style="font-weight:500">${esc(c.ticker)}</span></h1>
+        <div><h1 class="co">${logo(c.ticker, true)}<span>${esc(c.name)} <span class="muted" style="font-weight:500">${esc(c.ticker)}</span></span></h1>
           <div class="muted small">${esc(c.exchange)}${c.sector ? " · " + esc(c.sector) : ""} · ${c.years_of_data} years of SEC data · FY${c.latest_fiscal_year}${edgar ? ` · <a href="${esc(edgar)}" target="_blank" rel="noopener">${c.latest_10k_url ? "Latest 10-K (annual report)" : "10-K filings"}</a>` : ""}</div></div>
         <div style="text-align:right">${c.passed_knockouts ? verdictPill(c.verdict, "verdict") : `<span class="pill bad verdict">Knocked out</span>`}
           <div class="muted small" style="margin-top:6px">${price(c.price)} · ${money(c.market_cap)} market cap · ${fmtDate(c.price_as_of)}</div></div>
