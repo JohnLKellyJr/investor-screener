@@ -11,8 +11,11 @@ from __future__ import annotations
 
 import csv
 import io
+import logging
 
 from .http import Fetcher
+
+log = logging.getLogger(__name__)
 
 FRED_CSV = "https://fred.stlouisfed.org/graph/fredgraph.csv"
 FRED_HOSTS = {"fred.stlouisfed.org": 0.5}
@@ -78,4 +81,9 @@ class Macro:
         return v / 100.0, d
 
     def buffett_indicator(self) -> dict | None:
-        return buffett_indicator(self.series("NCBEELQ027S"), self.series("GDP"))
+        mv, gdp = self.series("NCBEELQ027S"), self.series("GDP")
+        result = buffett_indicator(mv, gdp)
+        if result is None:
+            log.warning("Buffett Indicator unavailable: %d market value rows (last %s), %d GDP rows (last %s)",
+                        len(mv), mv[-1] if mv else None, len(gdp), gdp[-1] if gdp else None)
+        return result

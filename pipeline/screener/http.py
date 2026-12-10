@@ -24,13 +24,14 @@ class Fetcher:
 
     def __init__(self, user_agent: str, cache_dir: str | os.PathLike | None = None,
                  min_interval: dict[str, float] | None = None, timeout: float = 30,
-                 retries: dict[str, int] | None = None):
+                 retries: dict[str, int] | None = None, timeouts: dict[str, float] | None = None):
         self.session = requests.Session()
         self.session.headers.update({"User-Agent": user_agent, "Accept-Encoding": "gzip, deflate"})
         self.cache_dir = Path(cache_dir) if cache_dir else None
         self.min_interval = min_interval or {}
         self.timeout = timeout
         self.retries = retries or {}
+        self.timeouts = timeouts or {}
         self._last: dict[str, float] = {}
         self._lock = threading.Lock()
         self.failures_in_row: dict[str, int] = {}
@@ -98,9 +99,11 @@ class Fetcher:
         for attempt in range(retries + 1):
             self._wait_turn(host)
             try:
-                resp = self.session.get(url, params=params, headers=headers, timeout=self.timeout)
+                resp = self.session.get(url, params=params, headers=headers,
+                                        timeout=self.timeouts.get(host, self.timeout))
             except requests.RequestException as exc:
                 log.debug("GET %s failed: %s", url, exc)
+                self._record(host, f"error_{type(exc).__name__}")
                 resp = None
             if resp is not None and resp.status_code == 200:
                 self._record(host, "ok")
@@ -108,6 +111,8 @@ class Fetcher:
             if resp is not None and resp.status_code == 404:
                 self._record(host, "not_found")
                 return None
+            if resp is not None:
+                self._record(host, f"http_{resp.status_code}")
             if attempt < retries:
                 wait = delay
                 if resp is not None and resp.status_code == 429:

@@ -19,6 +19,7 @@ STOOQ_URL = "https://stooq.com/q/d/l/"
 BROWSER_UA = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126 Safari/537.36"
 PRICE_HOSTS = {"query2.finance.yahoo.com": 0.35, "stooq.com": 0.5}
 PRICE_RETRIES = {"query2.finance.yahoo.com": 1, "stooq.com": 1}
+PRICE_TIMEOUTS = {"query2.finance.yahoo.com": 10.0, "stooq.com": 10.0}
 
 
 @dataclass
@@ -86,6 +87,17 @@ def parse_stooq(symbol: str, text: str) -> PriceHistory | None:
 class Prices:
     def __init__(self, fetcher: Fetcher):
         self.f = fetcher
+
+    def probe(self, ticker: str = "AAPL") -> dict:
+        """Try each source once for one ticker and report what happened, for the run log."""
+        out = {}
+        symbol = ticker.upper()
+        resp = self.f.get(YAHOO_URL.format(symbol=symbol), params={"range": "1mo", "interval": "1mo"},
+                          headers={"User-Agent": BROWSER_UA}, retries=0)
+        out["yahoo"] = "ok" if resp is not None and parse_yahoo(symbol, resp.json() if resp.text.startswith("{") else {}) else "failed"
+        text = self.f.get_text(STOOQ_URL, params={"s": f"{symbol.lower()}.us", "i": "m"})
+        out["stooq"] = "ok" if parse_stooq(symbol, text or "") else f"failed ({(text or 'no response')[:60]!r})"
+        return out
 
     def history(self, ticker: str, years: int = 11) -> PriceHistory | None:
         symbol = ticker.replace(".", "-").upper()
