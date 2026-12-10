@@ -1,0 +1,7 @@
+# Companies that moved their listing to a new SEC filer (usually a new holding company).
+# The new filer has little or no 10-K history, so the screener joins the old filer's
+# annual data in front of it. Years the new filer reports itself win.
+#
+# ticker: CIK of the old filer
+XOM: 34088      # Exxon Mobil Corp -> ExxonMobil Holdings Corp
+BLK: 1364742    # BlackRock, Inc. (pre-2024) -> new BlackRock holding company after the GIP deal

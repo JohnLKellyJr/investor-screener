@@ -59,6 +59,17 @@ def cached_table(cache_dir: Path, sec: SEC, cik: int, latest_10k: str | None):
     return rows, shares
 
 
+def merge_predecessor(old_rows, new_rows):
+    """Join an old filer's annual rows in front of a new filer's. Years the new filer
+    reports win; old rows whose year end is within 300 days of a new row are dropped."""
+    from datetime import date
+    new_rows = new_rows or []
+    new_ends = [date.fromisoformat(r["fy_end"]) for r in new_rows]
+    kept = [r for r in old_rows or []
+            if all(abs((date.fromisoformat(r["fy_end"]) - e).days) > 300 for e in new_ends)]
+    return sorted(kept + list(new_rows), key=lambda r: r["fy_end"])
+
+
 def quick_profit_check(rows) -> bool:
     """Cheap version of the first knockout, so prices are only fetched for plausible names."""
     ni = [r.get("net_income") for r in rows[-10:]]
@@ -200,6 +211,7 @@ def main(argv=None) -> int:
 
     universe = load_yaml(ROOT / "config" / "universe.yaml").get("stocks", {})
     min_cap = float(universe.get("min_market_cap_usd", 300_000_000))
+    predecessors = {str(k).upper(): int(v) for k, v in (load_yaml(ROOT / "config" / "predecessors.yaml") or {}).items()}
     overrides = {k.upper(): v for k, v in (load_yaml(ROOT / "config" / "buffett_overrides.yaml") or {}).items()}
 
     cache = Path(args.cache)
@@ -245,6 +257,10 @@ def main(argv=None) -> int:
         if time.time() > deadline:
             return ("skipped_time_budget", None)
         prof = sec.profile(listing.cik)
+        old_cik = predecessors.get(listing.ticker.upper())
+        old_prof = None
+        if prof is None and old_cik:
+            prof = sec.profile(old_cik)
         if prof is None:
             return ("no_10k", None)
         if prof.kind in ("reit", "utility", "spac"):
@@ -252,6 +268,11 @@ def main(argv=None) -> int:
         # SEC's "recent filings" list can miss the last 10-K for busy filers (lots of Form 4s),
         # so the company facts decide whether 10-K data exists.
         rows, shares = cached_table(cache, sec, listing.cik, prof.latest_10k_filed)
+        if old_cik:
+            old_prof = sec.profile(old_cik)
+            old_rows, old_shares = cached_table(cache, sec, old_cik, old_prof.latest_10k_filed if old_prof else None)
+            rows = merge_predecessor(old_rows, rows)
+            shares = shares or old_shares
         if not rows:
             return ("no_10k", None)
         if not quick_profit_check(rows):
@@ -278,9 +299,11 @@ def main(argv=None) -> int:
             res["warnings"].append(changed)
         res["sic"] = prof.sic
         res["sector_group"] = sector_group(prof.sic)
-        res["latest_10k_url"] = prof.latest_10k_url
+        res["latest_10k_url"] = prof.latest_10k_url or (old_prof.latest_10k_url if old_cik and old_prof else None)
         res["price_source"] = ph.source
         res["cik"] = listing.cik
+        if old_cik:
+            res["notes"].append(f"History before the new SEC filer is joined from the old filer (CIK {old_cik}).")
         return ("scored", res)
 
     dropped: list[dict] = []
@@ -320,7 +343,7 @@ def main(argv=None) -> int:
         "counts": {**counts, "excluded_by_type": excluded_examples},
         "partial": counts["skipped_time_budget"] > 0,
         "http_stats": fetcher.stats,
-        "sources": ["SEC EDGAR XBRL company facts and submissions", "Yahoo Finance / Stooq end-of-day prices", "FRED (DGS10, GDP, NCBEELQ027S)"],
+        "sources": ["SEC EDGAR XBRL company facts and submissions", "Yahoo Finance / Stooq end-of-day prices", "FRED (DGS10, GDP, NCBEILQ027S)"],
     }
     payload = write_output(Path(args.out), results, meta)
     # Why each listed company is not in the results, so a missing name can be looked up.
