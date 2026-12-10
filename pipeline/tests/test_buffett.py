@@ -312,3 +312,48 @@ def test_company_value_range_spans_methods():
     vals = [m["value"] for m in res["valuation"]["methods"]]
     assert res["valuation"]["value_range"] == [min(vals), max(vals)]
     assert res["warnings"] == []
+
+
+@pytest.mark.parametrize("sic,group", [
+    (7372, "Technology"), (3674, "Technology"), (2834, "Health Care"), (8062, "Health Care"),
+    (6022, "Financials"), (6331, "Financials"), (2911, "Energy"), (1311, "Energy"), (2080, "Consumer Staples"),
+    (5411, "Consumer Staples"), (5331, "Consumer Discretionary"), (3711, "Consumer Discretionary"),
+    (3720, "Industrials"), (4011, "Industrials"), (4813, "Communication"), (4911, "Utilities"),
+    (6798, "Real Estate"), (2800, "Materials"), (None, "Other"),
+])
+def test_sector_group(sic, group):
+    from screener.sectors import sector_group
+    assert sector_group(sic) == group
+
+
+def test_buyback_timing():
+    rows = annual_table(facts_from(company(start_year=2015, years=11)))
+    eps = {r["fy_end"][:4]: r["eps_diluted"] for r in rows}
+    # P/E of 10 in odd years, 30 in even years; buy back only in the cheap years
+    hist = [(f"{y}-12-01", eps.get(str(y), 1) * (10 if y % 2 else 30)) for y in range(2015, 2026)]
+    for r in rows:
+        r["buybacks"] = 1e9 if int(r["fy_end"][:4]) % 2 else 0
+    ph = PriceHistory("T", 1, "2025-12-31", hist, [], "t")
+    ratio, disp, _ = buffett.buyback_timing(rows, ph)
+    assert ratio < 0.95
+    for r in rows:
+        r["buybacks"] = 0 if int(r["fy_end"][:4]) % 2 else 1e9
+    assert buffett.buyback_timing(rows, ph)[0] > 1.05
+    for r in rows:
+        r["buybacks"] = 0
+    assert buffett.buyback_timing(rows, ph)[0] is None
+
+
+def test_quality_first_ranking():
+    from screener.run import sort_key
+    cheap_meh = {"quality_grade": "Good/Fair", "price_rating": "Amazing price", "quality_score": 75, "margin_of_safety": 0.5}
+    great_full = {"quality_grade": "Wonderful", "price_rating": "Full price", "quality_score": 85, "margin_of_safety": -0.2}
+    great_fair = {"quality_grade": "Wonderful", "price_rating": "Fair price", "quality_score": 81, "margin_of_safety": 0.1}
+    assert sorted([cheap_meh, great_full, great_fair], key=sort_key) == [great_fair, great_full, cheap_meh]
+
+
+def test_profile_latest_10k_url():
+    data = {"cik": 320193, "filings": {"recent": {"form": ["8-K", "10-K", "10-K"], "filingDate": ["2025-12-01", "2025-11-01", "2024-11-01"],
+            "accessionNumber": ["x", "0000320193-25-000079", "old"], "primaryDocument": ["a.htm", "aapl-20250927.htm", "b.htm"]}}}
+    assert parse_profile(data, today=date(2025, 12, 5)).latest_10k_url == \
+        "https://www.sec.gov/Archives/edgar/data/320193/000032019325000079/aapl-20250927.htm"

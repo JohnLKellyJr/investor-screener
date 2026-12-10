@@ -22,6 +22,7 @@ DURATION_TAGS = {
     "operating_cash_flow": ("NetCashProvidedByUsedInOperatingActivities", "USD"),
     "sbc": ("ShareBasedCompensation", "USD"),
     "dividends": ("PaymentsOfDividendsCommonStock", "USD"),
+    "buybacks": ("PaymentsForRepurchaseOfCommonStock", "USD"),
 }
 INSTANT_TAGS = {
     "equity": ("StockholdersEquity", "USD"),
@@ -55,7 +56,7 @@ def company(start_year=2015, years=10, revenue=10e9, growth=0.08, gross_margin=0
             "revenue": rev, "gross_profit": rev * gross_margin, "operating_income": oi, "pretax_income": pretax,
             "income_tax": pretax * tax, "net_income": ni, "interest_expense": interest, "eps_diluted": ni / sh,
             "shares_diluted": sh, "dna": rev * dna_pct, "capex": rev * capex_pct,
-            "operating_cash_flow": ni + rev * dna_pct, "sbc": rev * sbc_pct, "dividends": div,
+            "operating_cash_flow": ni + rev * dna_pct, "buybacks": max(ni, 0) * 0.3, "sbc": rev * sbc_pct, "dividends": div,
             "equity": equity, "total_assets": equity + debt + 3e9, "current_assets": cash + rev * 0.2,
             "current_liabilities": rev * 0.12, "cash": cash, "lt_debt_noncurrent": debt,
         }
