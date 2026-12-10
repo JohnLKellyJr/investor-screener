@@ -87,3 +87,24 @@ The **Buffett Indicator** (total US stock market value ÷ GDP, from FRED) is sho
 ## Data
 
 SEC EDGAR XBRL company facts (10-K annual data), 10-year Treasury yield from FRED / Treasury.gov, end-of-day prices for market cap and enterprise value.
+
+## How the code reads the rules
+
+The spec leaves a few details open. The code (`pipeline/screener/buffett.py`) settles them like this, so they can be changed in one place:
+
+- **Points:** Ideal = full points, OK = half, Poor = zero. Each category's points are split evenly across its metrics. A metric with no data ("n/a") is left out and the rest of its category is rescaled; a category with no data at all is left out of the 100.
+- **ROIC:** operating income × (1 − tax rate) ÷ average invested capital (equity + debt − cash). The tax rate is the company's own if between 0 and 50%, otherwise 21%. A negative capital base with positive profit counts as 100%.
+- **Debt knockout:** long-term debt (current and non-current) ÷ average net income of the last 5 years. **Interest knockout:** last 3 years of interest ÷ last 3 years of operating income.
+- **Short history penalty:** 3 quality points per missing year below 10 (7 years minimum).
+- **Integrity flag:** an 8-K item 4.02 ("financials can no longer be relied on") in the last 3 years knocks the stock out. Auditor changes (item 4.01) and 10-K/A amendments are shown as notes, because free data can't tell a resignation from a routine switch.
+- **Growth rates:** from first to last year; if either end is a loss, 3-year averages at each end are used instead.
+- **Net debt ÷ net income:** (total debt − cash − short-term investments) ÷ average net income of the last 3 years.
+- **Share count:** "roughly flat" means between −5% and +2% over 5 years.
+- **$1 test:** (market value today − market value 5 fiscal years ago) ÷ (net income − dividends over those 5 years).
+- **Owner earnings:** net income + depreciation − maintenance capex − stock pay, where maintenance capex is the smaller of capex and depreciation. Valuation uses the 3-year average.
+- **Owner-earnings yield method value:** the price at which owner earnings would yield the Treasury rate + 2%, less net debt.
+- **Price rating:** Amazing needs both a ≥30% margin of safety and a yield ≥ 2× Treasury. Fair needs both a margin of safety ≥ 0 and a yield ≥ Treasury + 2%. Everything else is Full price.
+- **Banks and insurers:** minimum quality is 10-year median ROE ≥ 12% instead of ROIC; the debt, interest and current-ratio rules are skipped. Value = book (tangible book for banks) × (ROE − 3%) ÷ (10% − 3%), with ROE capped at 25%; the yield test uses the earnings yield. The insurer combined ratio is approximate, built from claims, acquisition cost and underwriting expense tags.
+- **Manual checklist:** answers live in `config/buffett_overrides.yaml`. A "no" lowers the quality grade one step (Wonderful → Good/Fair → Fails).
+- **Buffett Indicator:** FRED no longer carries the Wilshire 5000, so market value is the Fed's quarterly corporate equities series (`NCBEELQ027S`). The gauge shows where today's reading sits in that series' own history since 1945.
+- **Leaderboard column:** Wonderful companies that passed every knockout, ordered Strong buy candidate → Buffett buy zone → Watchlist, then by quality score.

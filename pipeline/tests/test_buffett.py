@@ -1,0 +1,248 @@
+import json
+from datetime import date
+
+import pytest
+
+from screener import buffett
+from screener.financials import annual_table, apply_splits, latest_shares_outstanding
+from screener.macro import buffett_indicator, parse_fred_csv
+from screener.prices import PriceHistory, parse_stooq, parse_yahoo
+from screener.run import summary_row, write_output
+from screener.sec import parse_profile
+from synth import company, facts_from
+
+
+def flat_prices(price, start=2014, end=2025):
+    return PriceHistory("TEST", price, f"{end}-12-01",
+                        [(f"{y}-{m:02d}-01", price) for y in range(start, end + 1) for m in range(1, 13)], [], "test")
+
+
+def inputs(rows, price=None, shares=None, ph=None, kind="company", t=0.04, **kw):
+    shares = shares or rows[-1]["shares_diluted"]
+    return buffett.Inputs(ticker="TEST", name="Test Co", kind=kind, rows=rows, price=price, price_as_of="2025-12-01",
+                          shares_outstanding=shares, price_history=ph, treasury_10y=t, restatements=kw.get("restatements", []),
+                          auditor_changes=[], amended_10k=[], overrides=kw.get("overrides"))
+
+
+# ---------------------------------------------------------------- financials
+
+def test_annual_table_picks_ten_years_and_latest_filing():
+    data = company(start_year=2014, years=12)
+    rows = annual_table(facts_from(data))
+    assert len(rows) == 11
+    assert rows[-1]["fy"] == 2025 and rows[0]["fy"] == 2015
+    assert rows[-1]["net_income"] == pytest.approx(data[2025]["net_income"])
+    assert rows[-1]["gross_profit"] / rows[-1]["revenue"] == pytest.approx(0.55)
+    assert rows[-1]["long_term_debt"] == pytest.approx(5e9)
+    assert rows[-1]["free_cash_flow"] == pytest.approx(data[2025]["operating_cash_flow"] - data[2025]["capex"])
+
+
+def test_restated_value_wins():
+    data = company(start_year=2016, years=10)
+    facts = facts_from(data)
+    # A later filing restates 2023 net income.
+    facts["facts"]["us-gaap"]["NetIncomeLoss"]["units"]["USD"].append(
+        {"start": "2023-01-01", "end": "2023-12-31", "val": 1.0, "form": "10-K/A", "filed": "2026-06-01"})
+    rows = annual_table(facts)
+    assert [r for r in rows if r["fy"] == 2023][0]["net_income"] == 1.0
+
+
+def test_gross_profit_derived_from_cost_of_revenue():
+    data = company(start_year=2016, years=10)
+    facts = facts_from(data)
+    gp = facts["facts"]["us-gaap"].pop("GrossProfit")
+    cost = json.loads(json.dumps(gp))
+    for item, rev in zip(cost["units"]["USD"], facts["facts"]["us-gaap"]["Revenues"]["units"]["USD"]):
+        item["val"] = rev["val"] - item["val"]
+    facts["facts"]["us-gaap"]["CostOfRevenue"] = cost
+    rows = annual_table(facts)
+    assert rows[-1]["gross_profit"] / rows[-1]["revenue"] == pytest.approx(0.55)
+
+
+def test_retail_fiscal_year_label():
+    rows = annual_table(facts_from(company(start_year=2016, years=10), fy_month=1))
+    assert rows[-1]["fy_end"].startswith("2025-01") and rows[-1]["fy"] == 2024
+
+
+def test_split_adjustment_only_for_values_filed_before_split():
+    rows = annual_table(facts_from(company(start_year=2016, years=10)))
+    old = rows[0]["shares_diluted"], rows[0]["eps_diluted"]
+    last = rows[-1]["shares_diluted"]
+    # 4-for-1 split in mid-2024: values filed before it get adjusted, values for FY2024+ do not
+    apply_splits(rows, [("2024-06-15", 4.0)])
+    assert rows[0]["shares_diluted"] == pytest.approx(old[0] * 4)
+    assert rows[0]["eps_diluted"] == pytest.approx(old[1] / 4)
+    assert rows[-1]["shares_diluted"] == pytest.approx(last)
+
+
+def test_latest_shares_sums_share_classes():
+    facts = {"facts": {"dei": {"EntityCommonStockSharesOutstanding": {"units": {"shares": [
+        {"end": "2025-01-31", "val": 100, "filed": "2025-02-10"},
+        {"end": "2025-01-31", "val": 50, "filed": "2025-02-10"},
+        {"end": "2024-01-31", "val": 999, "filed": "2024-02-10"},
+    ]}}}}}
+    assert latest_shares_outstanding(facts) == (150.0, "2025-02-10")
+
+
+# ---------------------------------------------------------------- scoring
+
+def test_wonderful_company_scores_high_and_passes():
+    rows = annual_table(facts_from(company(start_year=2015, years=11)))
+    res = buffett.evaluate(inputs(rows, price=60, ph=flat_prices(60)))
+    assert res["passed_knockouts"], [k for k in res["knockouts"] if not k["passed"]]
+    assert res["quality_grade"] == buffett.WONDERFUL
+    ratings = {m["key"]: m["rating"] for m in res["metrics"]}
+    assert ratings["roic_median"] == "Ideal"
+    assert ratings["gross_margin"] == "Ideal"
+    assert ratings["gross_margin_stability"] == "Ideal"
+    assert ratings["share_change_5y"] == "Ideal"
+
+
+def test_price_drives_the_matrix():
+    rows = annual_table(facts_from(company(start_year=2015, years=11)))
+    eps = rows[-1]["eps_diluted"]
+    cheap = buffett.evaluate(inputs(rows, price=eps * 8, ph=flat_prices(eps * 8)))
+    dear = buffett.evaluate(inputs(rows, price=eps * 60, ph=flat_prices(eps * 60)))
+    assert cheap["valuation"]["rating"] == buffett.AMAZING
+    assert cheap["verdict"] == "Strong buy candidate"
+    assert dear["valuation"]["rating"] == buffett.FULL
+    assert dear["verdict"] == "Watchlist"
+    assert len(cheap["valuation"]["methods"]) == 3
+
+
+def test_recent_loss_knocks_out():
+    rows = annual_table(facts_from(company(start_year=2015, years=11, losses=(2023,))))
+    res = buffett.evaluate(inputs(rows, price=50))
+    assert not res["passed_knockouts"]
+    assert res["verdict"] is None
+    assert [k for k in res["knockouts"] if not k["passed"]][0]["key"] == "profitable"
+
+
+def test_heavy_debt_and_interest_knock_out():
+    rows = annual_table(facts_from(company(start_year=2015, years=11, debt=200e9, interest=1.5e9)))
+    res = buffett.evaluate(inputs(rows, price=50))
+    failed = {k["key"] for k in res["knockouts"] if not k["passed"]}
+    assert {"debt", "interest"} <= failed
+
+
+def test_low_margin_business_fails_quality():
+    rows = annual_table(facts_from(company(start_year=2015, years=11, gross_margin=0.15, op_margin=0.03,
+                                           growth=0.01, share_drift=0.03, debt=0.2e9, interest=5e6, capex_pct=0.03)))
+    res = buffett.evaluate(inputs(rows, price=5))
+    assert res["quality_score"] < 60
+    assert res["quality_grade"] == buffett.FAILS
+
+
+def test_restatement_knocks_out():
+    rows = annual_table(facts_from(company(start_year=2015, years=11)))
+    res = buffett.evaluate(inputs(rows, price=50, restatements=["2025-03-01"]))
+    assert not res["passed_knockouts"]
+
+
+def test_short_history_penalty(monkeypatch):
+    short = annual_table(facts_from(company(start_year=2018, years=8)))
+    b = buffett.evaluate(inputs(short, price=50))
+    monkeypatch.setattr(buffett, "SHORT_HISTORY_PENALTY", 0)
+    raw = buffett.evaluate(inputs(short, price=50))
+    assert b["years_of_data"] == 8 and b["passed_knockouts"]
+    assert b["quality_score"] == pytest.approx(raw["quality_score"] - 6)
+
+
+def test_manual_no_downgrades_grade():
+    rows = annual_table(facts_from(company(start_year=2015, years=11)))
+    res = buffett.evaluate(inputs(rows, price=50, overrides={"ten_year_test": "no"}))
+    assert res["quality_grade"] == buffett.GOOD
+
+
+def test_bank_uses_roe_rules():
+    data = company(start_year=2015, years=11, gross_margin=None or 0.55)
+    rows = annual_table(facts_from(data))
+    for r in rows:
+        r["net_interest_income"], r["noninterest_income"], r["noninterest_expense"] = 8e9, 2e9, 5.5e9
+    res = buffett.evaluate(inputs(rows, price=50, kind="bank"))
+    keys = {m["key"] for m in res["metrics"]}
+    assert {"roe_median", "roa_median", "efficiency"} <= keys
+    assert "roic_median" not in keys
+    assert {k["key"] for k in res["knockouts"]} == {"profitable", "min_quality", "track_record", "integrity"}
+    assert res["valuation"]["methods"][0]["key"] == "justified_pb"
+
+
+# ---------------------------------------------------------------- valuation math
+
+def test_dcf_matches_hand_calculation():
+    v = buffett.dcf_value(100, 0.0)
+    expected = sum(100 / 1.1 ** t for t in range(1, 11)) + 100 * 1.03 / 0.07 / 1.1 ** 10
+    assert v == pytest.approx(expected)
+
+
+def test_buffettology_formula():
+    assert buffett.buffettology_value_per_share(2.0, 0.10, 20) == pytest.approx(2 * 1.1 ** 10 * 20 / 1.15 ** 10)
+
+
+@pytest.mark.parametrize("mos,oey,expected", [
+    (0.40, 0.09, buffett.AMAZING), (0.40, 0.065, buffett.FAIR), (0.10, 0.07, buffett.FAIR),
+    (0.10, 0.05, buffett.FULL), (-0.1, 0.20, buffett.FULL), (None, 0.1, None),
+])
+def test_price_rating(mos, oey, expected):
+    assert buffett.price_rating(mos, oey, 0.04) == expected
+
+
+def test_matrix_complete():
+    for q in (buffett.WONDERFUL, buffett.GOOD, buffett.FAILS):
+        for p in (buffett.AMAZING, buffett.FAIR, buffett.FULL):
+            assert (q, p) in buffett.MATRIX
+
+
+# ---------------------------------------------------------------- parsers
+
+def test_parse_profile_flags():
+    data = {"cik": 5, "name": "X", "sic": "6022", "sicDescription": "State commercial banks", "tickers": ["X"],
+            "filings": {"recent": {"form": ["8-K", "10-K", "8-K", "10-K/A", "8-K"],
+                                   "filingDate": ["2025-05-01", "2025-02-20", "2024-03-01", "2024-04-01", "2015-01-01"],
+                                   "items": ["4.02,9.01", "", "4.01", "", "4.02"]}}}
+    p = parse_profile(data, today=date(2025, 12, 1))
+    assert p.kind == "bank" and p.files_10k and p.latest_10k_filed == "2025-02-20"
+    assert p.restatement_8k == ["2025-05-01"]          # the 2015 notice is too old to count
+    assert p.auditor_change_8k == ["2024-03-01"]
+    assert p.amended_10k == ["2024-04-01"]
+
+
+def test_parse_yahoo_and_stooq():
+    payload = {"chart": {"result": [{
+        "meta": {"currency": "USD", "regularMarketPrice": 101.5, "regularMarketTime": 1764547200},
+        "timestamp": [1704067200, 1706745600], "indicators": {"quote": [{"close": [90.0, None]}]},
+        "events": {"splits": {"1717977600": {"date": 1717977600, "numerator": 10, "denominator": 1}}}}]}}
+    ph = parse_yahoo("ABC", payload)
+    assert ph.price == 101.5 and ph.monthly == [("2024-01-01", 90.0)] and ph.splits == [("2024-06-10", 10.0)]
+    assert ph.close_on_or_before("2024-06-30") == 90.0 and ph.close_on_or_before("2023-01-01") is None
+    assert parse_yahoo("ABC", {"chart": {"result": None}}) is None
+    st = parse_stooq("ABC", "Date,Open,High,Low,Close,Volume\n2024-01-31,1,2,1,1.5,100\n2024-02-29,1,2,1,1.7,100\n")
+    assert st.price == 1.7 and len(st.monthly) == 2
+    assert parse_stooq("ABC", "No data") is None
+
+
+def test_fred_and_indicator():
+    rows = parse_fred_csv("observation_date,DGS10\n2025-01-02,4.5\n2025-01-03,.\n2025-01-06,4.6\n")
+    assert rows == [("2025-01-02", 4.5), ("2025-01-06", 4.6)]
+    mv = [(f"{y}-01-01", 1000.0 * (y - 1990)) for y in range(1991, 2026)]
+    gdp = [(f"{y}-01-01", 10.0 * (y - 1990)) for y in range(1991, 2025)] + [("2025-01-01", 5.0)]
+    bi = buffett_indicator(mv, gdp)
+    assert bi["value"] == pytest.approx(35000 / 1000 / 5.0)
+    assert bi["percentile"] == 100.0 and bi["zone"] == "Very expensive"
+
+
+# ---------------------------------------------------------------- output
+
+def test_write_output(tmp_path):
+    rows = annual_table(facts_from(company(start_year=2015, years=11)))
+    good = buffett.evaluate(inputs(rows, price=30, ph=flat_prices(30)))
+    bad_rows = annual_table(facts_from(company(start_year=2015, years=11, losses=(2024,))))
+    bad = buffett.evaluate(inputs(bad_rows, price=30))
+    bad["ticker"] = "BAD"
+    payload = write_output(tmp_path, [good, bad], {"counts": {"listed": 2}})
+    assert payload["counts"]["passed_knockouts"] == 1 and payload["counts"]["knocked_out"] == 1
+    assert payload["top10"] == ["TEST"]
+    assert (tmp_path / "buffett" / "TEST.json").exists() and (tmp_path / "buffett" / "BAD.json").exists()
+    detail = json.loads((tmp_path / "buffett" / "TEST.json").read_text())
+    assert "_filed" not in json.dumps(detail)
+    assert summary_row(good)["ratings"]["roic_median"] == "Ideal"

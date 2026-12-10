@@ -1,0 +1,261 @@
+"""Run the Buffett module end to end and write data/buffett.json plus one detail file per company.
+
+    SEC_USER_AGENT="investor-screener you@example.com" python -m screener.run
+
+Options: --tickers AAPL,KO to run a few names, --limit N to stop after N companies.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import logging
+import os
+import sys
+import time
+from concurrent.futures import ThreadPoolExecutor, as_completed
+from datetime import date, datetime, timezone
+from pathlib import Path
+
+import yaml
+
+from . import buffett
+from .financials import annual_table, apply_splits, latest_shares_outstanding
+from .http import Fetcher
+from .macro import FRED_HOSTS, Macro
+from .prices import PRICE_HOSTS, Prices
+from .sec import SEC, SEC_HOSTS
+
+log = logging.getLogger("screener")
+
+ROOT = Path(__file__).resolve().parents[2]
+DEFAULT_TREASURY = 0.045
+TABLE_VERSION = 1
+
+
+def load_yaml(path: Path) -> dict:
+    if not path.exists():
+        return {}
+    return yaml.safe_load(path.read_text()) or {}
+
+
+def cached_table(cache_dir: Path, sec: SEC, cik: int, latest_10k: str | None):
+    """Extracted annual tables are cached and only rebuilt when the company files a new 10-K."""
+    path = cache_dir / "tables" / f"{cik}.json"
+    if path.exists():
+        try:
+            cached = json.loads(path.read_text())
+            if cached.get("latest_10k_filed") == latest_10k and cached.get("version") == TABLE_VERSION:
+                return cached["rows"], cached.get("shares_outstanding")
+        except (OSError, ValueError, KeyError):
+            pass
+    facts = sec.company_facts(cik)
+    if not facts:
+        return None, None
+    rows = annual_table(facts)
+    shares = latest_shares_outstanding(facts)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps({"version": TABLE_VERSION, "latest_10k_filed": latest_10k, "rows": rows, "shares_outstanding": shares}))
+    return rows, shares
+
+
+def quick_profit_check(rows) -> bool:
+    """Cheap version of the first knockout, so prices are only fetched for plausible names."""
+    ni = [r.get("net_income") for r in rows[-10:]]
+    if len(ni) < 7:
+        return False
+    last5 = ni[-5:]
+    return all(x is not None and x > 0 for x in last5)
+
+
+def adjust_shares(shares: tuple | list | None, splits) -> float | None:
+    if not shares:
+        return None
+    val, filed = shares
+    for d, ratio in splits or []:
+        if d > filed and ratio > 0:
+            val *= ratio
+    return val
+
+
+def summary_row(res: dict) -> dict:
+    v = res.get("valuation") or {}
+    return {
+        "ticker": res["ticker"], "name": res["name"], "exchange": res["exchange"], "sector": res["sector"],
+        "kind": res["kind"], "price": res["price"], "market_cap": res["market_cap"],
+        "quality_score": res["quality_score"], "quality_grade": res["quality_grade"],
+        "price_rating": v.get("rating"), "margin_of_safety": v.get("margin_of_safety"),
+        "owner_earnings_yield": v.get("owner_earnings_yield"), "intrinsic_value": v.get("intrinsic_value"),
+        "verdict": res["verdict"], "verdict_rank": res["verdict_rank"],
+        "passed_knockouts": res["passed_knockouts"],
+        "failed_knockouts": [k["label"] for k in res["knockouts"] if not k["passed"]],
+        "ratings": {m["key"]: m["rating"] for m in res["metrics"]},
+    }
+
+
+def sort_key(row: dict):
+    mos = row.get("margin_of_safety")
+    return (row["verdict_rank"], -row["quality_score"], -(mos if mos is not None else -9))
+
+
+def write_output(out_dir: Path, results: list[dict], meta: dict) -> dict:
+    """Write the leaderboard file and per-company detail files. Returns the leaderboard payload."""
+    out_dir.mkdir(parents=True, exist_ok=True)
+    detail_dir = out_dir / "buffett"
+    detail_dir.mkdir(exist_ok=True)
+    for old in detail_dir.glob("*.json"):
+        old.unlink()
+
+    passed = [r for r in results if r["passed_knockouts"]]
+    failed = [r for r in results if not r["passed_knockouts"]]
+    rows = sorted((summary_row(r) for r in passed), key=sort_key)
+    knocked = sorted((summary_row(r) for r in failed), key=lambda r: -(r["market_cap"] or 0))
+    for r in results:
+        (detail_dir / f"{r['ticker']}.json").write_text(json.dumps(_round(r), separators=(",", ":")))
+
+    verdict_counts: dict[str, int] = {}
+    for r in rows:
+        verdict_counts[r["verdict"] or "Not priced"] = verdict_counts.get(r["verdict"] or "Not priced", 0) + 1
+
+    payload = {
+        "module": "buffett",
+        "title": "Warren Buffett",
+        "question": "Is this a wonderful company, and is it at a fair price?",
+        **meta,
+        "counts": {**meta.get("counts", {}), "passed_knockouts": len(passed), "knocked_out": len(failed), "verdicts": verdict_counts},
+        "top10": [r["ticker"] for r in rows if r["verdict_rank"] <= 3][:10],
+        "companies": rows,
+        "knocked_out": knocked,
+    }
+    (out_dir / "buffett.json").write_text(json.dumps(_round(payload), separators=(",", ":")))
+    return payload
+
+
+def _round(obj):
+    if isinstance(obj, float):
+        return round(obj, 6) if abs(obj) < 1e4 else round(obj)
+    if isinstance(obj, dict):
+        return {k: _round(v) for k, v in obj.items() if not k.startswith("_")}
+    if isinstance(obj, (list, tuple)):
+        return [_round(v) for v in obj]
+    return obj
+
+
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser(description=__doc__)
+    ap.add_argument("--tickers", help="comma-separated tickers to run instead of the whole universe")
+    ap.add_argument("--limit", type=int, default=0)
+    ap.add_argument("--out", default=str(ROOT / "data"))
+    ap.add_argument("--cache", default=str(ROOT / ".cache"))
+    ap.add_argument("--workers", type=int, default=6)
+    ap.add_argument("-v", "--verbose", action="store_true")
+    args = ap.parse_args(argv)
+    logging.basicConfig(level=logging.DEBUG if args.verbose else logging.INFO, format="%(asctime)s %(message)s")
+
+    ua = os.environ.get("SEC_USER_AGENT", "").strip()
+    if "@" not in ua:
+        log.error("Set SEC_USER_AGENT to a name and contact email, e.g. 'investor-screener you@example.com' (SEC requires it).")
+        return 2
+
+    universe = load_yaml(ROOT / "config" / "universe.yaml").get("stocks", {})
+    min_cap = float(universe.get("min_market_cap_usd", 300_000_000))
+    overrides = {k.upper(): v for k, v in (load_yaml(ROOT / "config" / "buffett_overrides.yaml") or {}).items()}
+
+    cache = Path(args.cache)
+    fetcher = Fetcher(ua, cache_dir=cache, min_interval={**SEC_HOSTS, **PRICE_HOSTS, **FRED_HOSTS})
+    sec, prices, macro = SEC(fetcher), Prices(fetcher), Macro(fetcher)
+
+    started = time.time()
+    t10 = macro.treasury_10y()
+    treasury, treasury_date, treasury_note = (t10[0], t10[1], None) if t10 else (DEFAULT_TREASURY, None, "FRED unavailable; default 4.5% used")
+    indicator = macro.buffett_indicator()
+    log.info("10-year Treasury %.2f%% (%s); Buffett Indicator %s", treasury * 100, treasury_date, indicator and indicator["zone"])
+
+    listings = sec.listings()
+    if args.tickers:
+        wanted = {t.strip().upper() for t in args.tickers.split(",")}
+        listings = [l for l in listings if l.ticker.upper() in wanted]
+    log.info("%d listed companies", len(listings))
+
+    # Cheap pre-filter: anyone with a loss last calendar year fails the "no loss in 5 years" knockout.
+    year = date.today().year
+    frame = sec.frame("us-gaap", "NetIncomeLoss", "USD", f"CY{year - 1}") or sec.frame("us-gaap", "NetIncomeLoss", "USD", f"CY{year - 2}")
+    if frame and not args.tickers:
+        before = len(listings)
+        listings = [l for l in listings if frame.get(l.cik, 1) > 0]
+        log.info("Pre-filter dropped %d companies with a loss last year", before - len(listings))
+    if args.limit:
+        listings = listings[: args.limit]
+
+    counts = {"listed": 0, "excluded_type": 0, "no_10k": 0, "too_short_or_losses": 0, "no_price": 0, "below_min_cap": 0, "scored": 0}
+    excluded_examples: dict[str, int] = {}
+    results = []
+
+    def work(listing):
+        prof = sec.profile(listing.cik)
+        if prof is None:
+            return ("no_10k", None)
+        if not prof.files_10k:
+            return ("no_10k", None)
+        if prof.kind in ("reit", "utility", "spac"):
+            return ("excluded_type", prof.kind)
+        rows, shares = cached_table(cache, sec, listing.cik, prof.latest_10k_filed)
+        if not rows or not quick_profit_check(rows):
+            return ("too_short_or_losses", None)
+        ph = prices.history(listing.ticker)
+        if ph is None:
+            return ("no_price", None)
+        apply_splits(rows, ph.splits)
+        shares_now = adjust_shares(shares, ph.splits) or rows[-1].get("shares_outstanding") or rows[-1].get("shares_diluted")
+        mcap = ph.price * shares_now if shares_now else None
+        if not mcap or mcap < min_cap:
+            return ("below_min_cap", None)
+        res = buffett.evaluate(buffett.Inputs(
+            ticker=listing.ticker, name=prof.name or listing.name, kind=prof.kind, rows=rows,
+            price=ph.price, price_as_of=ph.as_of, shares_outstanding=shares_now, price_history=ph,
+            treasury_10y=treasury, restatements=prof.restatement_8k, auditor_changes=prof.auditor_change_8k,
+            amended_10k=prof.amended_10k, overrides=overrides.get(listing.ticker.upper()),
+            exchange=listing.exchange, sector=prof.sic_description,
+        ))
+        res["price_source"] = ph.source
+        res["cik"] = listing.cik
+        return ("scored", res)
+
+    done = 0
+    with ThreadPoolExecutor(max_workers=args.workers) as pool:
+        futures = {pool.submit(work, l): l for l in listings}
+        for fut in as_completed(futures):
+            listing = futures[fut]
+            counts["listed"] += 1
+            try:
+                status, payload = fut.result()
+            except Exception as exc:  # one bad filing should never stop the run
+                log.warning("%s failed: %s", listing.ticker, exc)
+                status, payload = "too_short_or_losses", None
+            counts[status] += 1
+            if status == "scored":
+                results.append(payload)
+            elif status == "excluded_type":
+                excluded_examples[payload] = excluded_examples.get(payload, 0) + 1
+            done += 1
+            if done % 250 == 0:
+                log.info("%d/%d done, %d scored", done, len(listings), len(results))
+
+    meta = {
+        "generated_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        "runtime_seconds": round(time.time() - started),
+        "universe": {"description": "US-listed stocks (NYSE, Nasdaq) with market cap ≥ $300M", "min_market_cap_usd": min_cap},
+        "treasury_10y": {"value": treasury, "as_of": treasury_date, "note": treasury_note, "source": "FRED DGS10"},
+        "buffett_indicator": indicator,
+        "counts": {**counts, "excluded_by_type": excluded_examples},
+        "sources": ["SEC EDGAR XBRL company facts and submissions", "Yahoo Finance / Stooq end-of-day prices", "FRED (DGS10, GDP, NCBEELQ027S)"],
+    }
+    payload = write_output(Path(args.out), results, meta)
+    log.info("Wrote %d companies (%d passed knockouts) in %ds", len(results), payload["counts"]["passed_knockouts"], meta["runtime_seconds"])
+    if not results:
+        log.error("No companies were scored; check network access to SEC and price sources.")
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

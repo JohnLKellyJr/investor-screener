@@ -2,7 +2,7 @@
 
 A free-data screener for the US market that ranks stocks, ETFs, T-bills and gold the way legendary investors would. Each investor gets a **module**: a set of written, repeatable rules taken from their books, letters and interviews. The modules sit side by side on one leaderboard, and you can click into any module to see why each pick scored the way it did.
 
-> Status: **early scaffold.** The Buffett module spec is written; the other four are outlined. No data pipeline or web page code yet.
+> Status: **Buffett module built** (data pipeline, scoring and web page). The other four modules are outlined. The daily run needs one GitHub secret, `SEC_USER_AGENT` (see [pipeline/README.md](pipeline/README.md)).
 
 ## What it will look like
 
@@ -38,7 +38,7 @@ US-listed stocks with **market cap of at least $300 million** (see [config/unive
 | Investor holdings | SEC 13F filings |
 | Macro (Fed balance sheet, real rates, yield curve, credit spreads, dollar, inflation, GDP) | FRED (free API key, stored as a GitHub Actions secret) |
 | Treasury yields / T-bills | Treasury.gov |
-| Prices and market caps | Free end-of-day price feed (to be chosen) |
+| Prices and market caps | Yahoo Finance public chart endpoint, Stooq as fallback (no key) |
 | Consumer trend signal | Wikipedia page views API (Google Trends as an optional, flaky extra) |
 
 ## How it works
@@ -58,11 +58,11 @@ docs/       module specs
 
 ## Roadmap
 
-1. Buffett module end to end: SEC EDGAR pull, scoring, one leaderboard column and detail view
+1. ~~Buffett module end to end: SEC EDGAR pull, scoring, one leaderboard column and detail view~~ (done)
 2. Lynch module
 3. Druckenmiller + Soros flag, then Dalio (needs the FRED key)
 4. Camillo (experimental)
-5. Daily GitHub Actions run and GitHub Pages hosting
+5. Daily GitHub Actions run and GitHub Pages hosting (workflow added with the Buffett module)
 
 ## Disclaimer
 
