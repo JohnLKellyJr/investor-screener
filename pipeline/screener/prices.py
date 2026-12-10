@@ -31,6 +31,7 @@ class PriceHistory:
     monthly: list[tuple[str, float]]               # (yyyy-mm-dd, split-adjusted close), oldest first
     splits: list[tuple[str, float]] = field(default_factory=list)  # (yyyy-mm-dd, new shares per old share)
     source: str = ""
+    market_cap: float | None = None
 
     def close_on_or_before(self, day: str) -> float | None:
         best = None
@@ -117,7 +118,15 @@ class Prices:
             df = yf.Ticker(symbol).history(period=f"{years}y", interval="1mo", auto_adjust=False, actions=True)
         except Exception:  # yfinance raises many error types for missing or throttled tickers
             return None
-        return from_dataframe(symbol, df, date.today().isoformat())
+        hist = from_dataframe(symbol, df, date.today().isoformat())
+        if hist is not None:
+            try:
+                mc = yf.Ticker(symbol).fast_info["marketCap"]
+                if mc and mc > 0:
+                    hist.market_cap = float(mc)
+            except Exception:
+                pass
+        return hist
 
     def probe(self, ticker: str = "AAPL") -> dict:
         """Try each source once for one ticker and report what happened, for the run log."""

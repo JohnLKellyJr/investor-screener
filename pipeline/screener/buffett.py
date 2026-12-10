@@ -390,6 +390,8 @@ def growth_metrics(rows, ten):
     M = []
     cat = "Consistency & growth"
     eps = _vals(rows, "eps_diluted")
+    if len(_clean(eps)) < 4:
+        eps = _vals(rows, "net_income")
     comps = [(a, b) for a, b in zip(eps[:-1], eps[1:]) if a is not None and b is not None][-10:]
     grew = sum(1 for a, b in comps if b > a)
     frac = grew / len(comps) if comps else None
@@ -397,9 +399,14 @@ def growth_metrics(rows, ten):
                     band(frac, 0.8, 0.6) if frac is not None else NA,
                     f"{grew} of {len(comps)}" if comps else None, "Ideal ≥8 of 10 · OK 6–7 · Poor ≤5"))
     eps10 = [r.get("eps_diluted") for r in ten]
-    g = smoothed_cagr(eps10) if len(_clean(eps10)) >= 4 else None
+    g, g_note = None, None
+    if len(_clean(eps10)) >= 4:
+        g = smoothed_cagr(eps10)
+    else:
+        g = smoothed_cagr([r.get("net_income") for r in ten])
+        g_note = "EPS not reported for all classes; net income growth used instead" if g is not None else None
     M.append(metric("eps_growth", "EPS growth per year (10-year)", cat, g, band(g, 0.10, 0.05), pct(g),
-                    "Ideal ≥10% · OK 5–10% · Poor <5%"))
+                    "Ideal ≥10% · OK 5–10% · Poor <5%", g_note))
     bv = [bvps(r) for r in ten]
     bg = smoothed_cagr(bv) if len(_clean(bv)) >= 4 else None
     M.append(metric("bvps_growth", "Book value per share growth", cat, bg, band(bg, 0.08, 0.04), pct(bg),

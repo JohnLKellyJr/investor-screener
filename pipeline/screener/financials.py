@@ -175,6 +175,10 @@ def annual_table(facts: dict, max_years: int = 11) -> list[dict]:
 
 def _derive(rows: list[dict]) -> None:
     for r in rows:
+        # Multi-class companies (e.g. Visa) report EPS only per class; derive a total figure.
+        if r["eps_diluted"] is None and r["net_income"] is not None and r["shares_diluted"]:
+            r["eps_diluted"] = r["net_income"] / r["shares_diluted"]
+            r["_filed"]["eps_diluted"] = r["_filed"].get("shares_diluted", "")
         if r["gross_profit"] is None and r["revenue"] is not None and r["cost_of_revenue"] is not None:
             r["gross_profit"] = r["revenue"] - r["cost_of_revenue"]
         if r["lt_debt_total"] is not None:

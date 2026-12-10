@@ -258,3 +258,23 @@ def test_from_yfinance_dataframe():
     assert ph.monthly == [("2024-05-01", 100.0), ("2024-07-01", 110.0)]
     assert ph.splits == [("2024-06-01", 10.0)]
     assert from_dataframe("ABC", pd.DataFrame()) is None
+
+
+def test_choose_shares_prefers_yahoo_then_sane_cover_count():
+    from screener.run import choose_shares
+    rows = [{"shares_diluted": 900e6}]
+    ph = flat_prices(100)
+    ph.market_cap = 95e9
+    assert choose_shares(120e6, rows, ph) == (950e6, None)
+    ph.market_cap = None
+    assert choose_shares(890e6, rows, ph) == (890e6, None)
+    shares, note = choose_shares(120e6, rows, ph)       # cover page lists one share class only
+    assert shares == 900e6 and note
+
+
+def test_eps_derived_when_only_per_class_eps_reported():
+    data = company(start_year=2015, years=11)
+    facts = facts_from(data)
+    del facts["facts"]["us-gaap"]["EarningsPerShareDiluted"]
+    rows = annual_table(facts)
+    assert rows[-1]["eps_diluted"] == pytest.approx(data[2025]["net_income"] / data[2025]["shares_diluted"])
