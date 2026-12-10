@@ -22,7 +22,7 @@ from . import buffett
 from .financials import annual_table, apply_splits, latest_shares_outstanding
 from .http import Fetcher
 from .macro import FRED_HOSTS, Macro
-from .prices import PRICE_HOSTS, Prices
+from .prices import PRICE_HOSTS, PRICE_RETRIES, Prices
 from .sec import SEC, SEC_HOSTS
 
 log = logging.getLogger("screener")
@@ -147,6 +147,8 @@ def main(argv=None) -> int:
     ap.add_argument("--out", default=str(ROOT / "data"))
     ap.add_argument("--cache", default=str(ROOT / ".cache"))
     ap.add_argument("--workers", type=int, default=6)
+    ap.add_argument("--time-budget", type=float, default=95,
+                    help="minutes; companies not reached by then are skipped so results are still written")
     ap.add_argument("-v", "--verbose", action="store_true")
     args = ap.parse_args(argv)
     logging.basicConfig(level=logging.DEBUG if args.verbose else logging.INFO, format="%(asctime)s %(message)s")
@@ -161,7 +163,7 @@ def main(argv=None) -> int:
     overrides = {k.upper(): v for k, v in (load_yaml(ROOT / "config" / "buffett_overrides.yaml") or {}).items()}
 
     cache = Path(args.cache)
-    fetcher = Fetcher(ua, cache_dir=cache, min_interval={**SEC_HOSTS, **PRICE_HOSTS, **FRED_HOSTS})
+    fetcher = Fetcher(ua, cache_dir=cache, min_interval={**SEC_HOSTS, **PRICE_HOSTS, **FRED_HOSTS}, retries=PRICE_RETRIES)
     sec, prices, macro = SEC(fetcher), Prices(fetcher), Macro(fetcher)
 
     started = time.time()
@@ -186,11 +188,14 @@ def main(argv=None) -> int:
     if args.limit:
         listings = listings[: args.limit]
 
-    counts = {"listed": 0, "excluded_type": 0, "no_10k": 0, "too_short_or_losses": 0, "no_price": 0, "below_min_cap": 0, "scored": 0}
+    deadline = time.time() + args.time_budget * 60
+    counts = {"skipped_time_budget": 0, "listed": 0, "excluded_type": 0, "no_10k": 0, "too_short_or_losses": 0, "no_price": 0, "below_min_cap": 0, "scored": 0}
     excluded_examples: dict[str, int] = {}
     results = []
 
     def work(listing):
+        if time.time() > deadline:
+            return ("skipped_time_budget", None)
         prof = sec.profile(listing.cik)
         if prof is None:
             return ("no_10k", None)
@@ -238,7 +243,9 @@ def main(argv=None) -> int:
                 excluded_examples[payload] = excluded_examples.get(payload, 0) + 1
             done += 1
             if done % 250 == 0:
-                log.info("%d/%d done, %d scored", done, len(listings), len(results))
+                log.info("%d/%d done, %d scored; %s", done, len(listings), len(results),
+                         {k: v for k, v in counts.items() if v})
+                log.info("HTTP: %s", fetcher.stats)
 
     meta = {
         "generated_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
@@ -247,9 +254,14 @@ def main(argv=None) -> int:
         "treasury_10y": {"value": treasury, "as_of": treasury_date, "note": treasury_note, "source": "FRED DGS10"},
         "buffett_indicator": indicator,
         "counts": {**counts, "excluded_by_type": excluded_examples},
+        "partial": counts["skipped_time_budget"] > 0,
+        "http_stats": fetcher.stats,
         "sources": ["SEC EDGAR XBRL company facts and submissions", "Yahoo Finance / Stooq end-of-day prices", "FRED (DGS10, GDP, NCBEELQ027S)"],
     }
     payload = write_output(Path(args.out), results, meta)
+    log.info("HTTP: %s", fetcher.stats)
+    if counts["skipped_time_budget"]:
+        log.warning("Time budget reached: %d companies skipped this run", counts["skipped_time_budget"])
     log.info("Wrote %d companies (%d passed knockouts) in %ds", len(results), payload["counts"]["passed_knockouts"], meta["runtime_seconds"])
     if not results:
         log.error("No companies were scored; check network access to SEC and price sources.")

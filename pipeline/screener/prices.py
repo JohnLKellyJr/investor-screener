@@ -18,6 +18,7 @@ STOOQ_URL = "https://stooq.com/q/d/l/"
 
 BROWSER_UA = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126 Safari/537.36"
 PRICE_HOSTS = {"query2.finance.yahoo.com": 0.35, "stooq.com": 0.5}
+PRICE_RETRIES = {"query2.finance.yahoo.com": 1, "stooq.com": 1}
 
 
 @dataclass
