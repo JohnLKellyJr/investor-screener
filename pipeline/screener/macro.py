@@ -3,8 +3,8 @@
 Both come from FRED's public CSV download, which needs no API key.
 
 The Buffett Indicator is total US stock market value divided by GDP. FRED no longer carries the
-Wilshire 5000, so this uses the Federal Reserve's quarterly "market value of corporate equities"
-(nonfinancial corporate business, NCBEELQ027S) as the market value. That series runs from 1945,
+Wilshire 5000, so this uses the Federal Reserve's quarterly Z.1 market value of corporate
+equities (see MARKET_VALUE_SERIES) as the market value. That series runs from 1945,
 so the reading is shown against its own history (a percentile) rather than against fixed lines.
 """
 from __future__ import annotations
@@ -16,6 +16,13 @@ import logging
 from .http import Fetcher
 
 log = logging.getLogger(__name__)
+
+# Market value of US corporate equities, millions of dollars, quarterly. Tried in order.
+MARKET_VALUE_SERIES = [
+    "BOGZ1LM893064105Q",  # all sectors; corporate equities; liability, market value
+    "NCBEELQ027S",        # nonfinancial corporate business; corporate equities; liability
+    "BOGZ1FL893064105Q",
+]
 
 FRED_CSV = "https://fred.stlouisfed.org/graph/fredgraph.csv"
 FRED_HOSTS = {"fred.stlouisfed.org": 0.5}
@@ -62,7 +69,7 @@ def buffett_indicator(market_value_millions: list[tuple[str, float]], gdp_billio
         "zone": zone,
         "series_start": ratios[0][0],
         "history": [(d, round(r, 4)) for d, r in ratios[-80:]],  # last 20 years for the sparkline
-        "source": "FRED NCBEELQ027S / GDP",
+        "source": "FRED Z.1 corporate equities market value / GDP",
     }
 
 
@@ -81,7 +88,12 @@ class Macro:
         return v / 100.0, d
 
     def buffett_indicator(self) -> dict | None:
-        mv, gdp = self.series("NCBEELQ027S"), self.series("GDP")
+        mv = []
+        for series_id in MARKET_VALUE_SERIES:
+            mv = self.series(series_id)
+            if mv:
+                break
+        gdp = self.series("GDP")
         result = buffett_indicator(mv, gdp)
         if result is None:
             log.warning("Buffett Indicator unavailable: %d market value rows (last %s), %d GDP rows (last %s)",

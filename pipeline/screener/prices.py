@@ -1,8 +1,9 @@
 """Free end-of-day prices: monthly history, latest close and stock splits.
 
-Primary source is Yahoo Finance's public chart endpoint (no key). Stooq's CSV download is a
-fallback that has prices but no split list. Both are unofficial, so failures are expected
-for a few tickers on any given day; those tickers are simply skipped for valuation.
+Primary source is Yahoo Finance through the `yfinance` library, which handles Yahoo's cookies
+and browser-like connections (plain `requests` calls are refused from GitHub's runners).
+Yahoo's raw chart endpoint and Stooq's CSV are kept as fallbacks. All are unofficial, so a few
+tickers fail on any given day; those are simply skipped for valuation.
 """
 from __future__ import annotations
 
@@ -84,14 +85,45 @@ def parse_stooq(symbol: str, text: str) -> PriceHistory | None:
     return PriceHistory(symbol, monthly[-1][1], monthly[-1][0], monthly, [], "Stooq")
 
 
+def from_dataframe(symbol: str, df, as_of: str | None = None) -> PriceHistory | None:
+    """Convert a yfinance history DataFrame (monthly bars, auto_adjust=False, actions=True)."""
+    if df is None or getattr(df, "empty", True) or "Close" not in df:
+        return None
+    monthly = []
+    splits = []
+    for idx, row in df.iterrows():
+        day = idx.date().isoformat() if hasattr(idx, "date") else str(idx)[:10]
+        close = row.get("Close")
+        if close is not None and close == close:  # skip NaN
+            monthly.append((day, float(close)))
+        ratio = row.get("Stock Splits", 0) or 0
+        if ratio == ratio and ratio > 0:
+            splits.append((day, float(ratio)))
+    if not monthly:
+        return None
+    return PriceHistory(symbol, monthly[-1][1], as_of or monthly[-1][0], monthly, splits, "Yahoo Finance (yfinance)")
+
+
 class Prices:
     def __init__(self, fetcher: Fetcher):
         self.f = fetcher
+
+    def _yfinance(self, symbol: str, years: int) -> PriceHistory | None:
+        try:
+            import yfinance as yf
+        except ImportError:
+            return None
+        try:
+            df = yf.Ticker(symbol).history(period=f"{years}y", interval="1mo", auto_adjust=False, actions=True)
+        except Exception:  # yfinance raises many error types for missing or throttled tickers
+            return None
+        return from_dataframe(symbol, df, date.today().isoformat())
 
     def probe(self, ticker: str = "AAPL") -> dict:
         """Try each source once for one ticker and report what happened, for the run log."""
         out = {}
         symbol = ticker.upper()
+        out["yfinance"] = "ok" if self._yfinance(symbol, 1) else "failed"
         resp = self.f.get(YAHOO_URL.format(symbol=symbol), params={"range": "1mo", "interval": "1mo"},
                           headers={"User-Agent": BROWSER_UA}, retries=0)
         out["yahoo"] = "ok" if resp is not None and parse_yahoo(symbol, resp.json() if resp.text.startswith("{") else {}) else "failed"
@@ -101,6 +133,9 @@ class Prices:
 
     def history(self, ticker: str, years: int = 11) -> PriceHistory | None:
         symbol = ticker.replace(".", "-").upper()
+        hist = self._yfinance(symbol, years)
+        if hist:
+            return hist
         payload = self.f.get_json(
             YAHOO_URL.format(symbol=symbol),
             params={"range": f"{years}y", "interval": "1mo", "events": "split", "includeAdjustedClose": "false"},

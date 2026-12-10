@@ -18,12 +18,12 @@ It needs one repository secret, `SEC_USER_AGENT`, set to a name plus a contact e
 
 ## Steps (Buffett module)
 
-1. **Macro:** 10-year Treasury yield (FRED `DGS10`) and the Buffett Indicator (FRED `NCBEELQ027S` ÷ `GDP`), from FRED's keyless CSV download.
+1. **Macro:** 10-year Treasury yield (FRED `DGS10`) and the Buffett Indicator (FRED Z.1 corporate equities market value ÷ `GDP`), from FRED's keyless CSV download.
 2. **Listings:** SEC `company_tickers_exchange.json`, NYSE and Nasdaq only, one ticker per company.
 3. **Pre-filter:** SEC XBRL frames for last calendar year's net income. A loss fails the "no loss in 5 years" knockout, so those are skipped early.
 4. **Profile:** SEC submissions give the SIC code (banks, insurers, REITs, utilities, SPACs) and filing history (8-K item 4.02 non-reliance notices, 8-K item 4.01 auditor changes, 10-K/A amendments).
 5. **Financials:** SEC XBRL company facts turned into a 10–11 year table of 10-K figures (`screener/financials.py`). The table is cached in `.cache/tables/` and rebuilt only after a new 10-K.
-6. **Prices:** monthly price history, latest price and stock splits from Yahoo Finance's public chart endpoint, with Stooq as a fallback. Splits put old share counts and EPS on today's basis.
+6. **Prices:** monthly price history, latest price and stock splits from Yahoo Finance via the `yfinance` library, with Yahoo's raw chart endpoint and Stooq as fallbacks. Splits put old share counts and EPS on today's basis.
 7. **Universe:** market cap (price × cover-page shares) must be ≥ $300M (`config/universe.yaml`).
 8. **Scoring:** `screener/buffett.py` follows `docs/modules/buffett.md`.
 9. **Output:** `data/buffett.json` (leaderboard and table) and `data/buffett/<TICKER>.json` (detail view).
