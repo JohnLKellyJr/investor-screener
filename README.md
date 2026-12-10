@@ -38,7 +38,7 @@ US-listed stocks with **market cap of at least $300 million** (see [config/unive
 | Investor holdings | SEC 13F filings |
 | Macro (Fed balance sheet, real rates, yield curve, credit spreads, dollar, inflation, GDP) | FRED (free API key, stored as a GitHub Actions secret) |
 | Treasury yields / T-bills | Treasury.gov |
-| Prices and market caps | Yahoo Finance public chart endpoint, Stooq as fallback (no key) |
+| Prices and market caps | Yahoo Finance via `yfinance`, Stooq as fallback (no key) |
 | Consumer trend signal | Wikipedia page views API (Google Trends as an optional, flaky extra) |
 
 ## How it works

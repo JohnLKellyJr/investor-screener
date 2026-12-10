@@ -246,3 +246,15 @@ def test_write_output(tmp_path):
     detail = json.loads((tmp_path / "buffett" / "TEST.json").read_text())
     assert "_filed" not in json.dumps(detail)
     assert summary_row(good)["ratings"]["roic_median"] == "Ideal"
+
+
+def test_from_yfinance_dataframe():
+    pd = pytest.importorskip("pandas")
+    from screener.prices import from_dataframe
+    idx = pd.to_datetime(["2024-05-01", "2024-06-01", "2024-07-01"]).tz_localize("America/New_York")
+    df = pd.DataFrame({"Close": [100.0, float("nan"), 110.0], "Stock Splits": [0.0, 10.0, 0.0]}, index=idx)
+    ph = from_dataframe("ABC", df, "2024-07-15")
+    assert ph.price == 110.0 and ph.as_of == "2024-07-15"
+    assert ph.monthly == [("2024-05-01", 100.0), ("2024-07-01", 110.0)]
+    assert ph.splits == [("2024-06-01", 10.0)]
+    assert from_dataframe("ABC", pd.DataFrame()) is None
