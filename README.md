@@ -1,0 +1,69 @@
+# Investor Screener
+
+A free-data screener for the US market that ranks stocks, ETFs, T-bills and gold the way legendary investors would. Each investor gets a **module**: a set of written, repeatable rules taken from their books, letters and interviews. The modules sit side by side on one leaderboard, and you can click into any module to see why each pick scored the way it did.
+
+> Status: **early scaffold.** The Buffett module spec is written; the other four are outlined. No data pipeline or web page code yet.
+
+## What it will look like
+
+- **Leaderboard:** one column per investor, each showing that module's top 10. A **consensus badge** marks anything that shows up in 3 or more modules.
+- **Detail view:** click a module, then a ticker, to see every metric rated **Ideal / OK / Poor** (green / amber / red), the raw numbers behind it, and the module's final verdict.
+- **"What they actually own":** where public 13F holdings exist (Berkshire Hathaway, Duquesne Family Office), the module shows the real portfolio next to the rules-based picks.
+- **Design goals:** clear, seamless, simple, professional. Fast because the page only reads a pre-computed data file.
+
+## Starting lineup (5 modules)
+
+| Module | Style | Ranks | Spec |
+|---|---|---|---|
+| **Warren Buffett** | Quality value: wonderful company at a fair price. Includes the "Buffett Indicator" market temperature gauge | US stocks | [docs/modules/buffett.md](docs/modules/buffett.md) |
+| **Peter Lynch** | Growth at a reasonable price, with his 6 stock categories | US stocks | [docs/modules/lynch.md](docs/modules/lynch.md) |
+| **Stan Druckenmiller** (+ Soros flag) | Top-down macro: liquidity, Fed policy, momentum. Soros "reflexivity" is a boom/bust overextension flag | ETFs, T-bills, gold, bonds, dollar, sectors | [docs/modules/druckenmiller.md](docs/modules/druckenmiller.md) |
+| **Ray Dalio** | All Weather: 4 economic regimes (growth × inflation) | Stocks, Treasuries, TIPS, gold, commodities, T-bills | [docs/modules/dalio.md](docs/modules/dalio.md) |
+| **Chris Camillo** *(experimental)* | Social arbitrage: consumer trend spikes before Wall Street notices | US consumer stocks | [docs/modules/camillo.md](docs/modules/camillo.md) |
+
+Possible later additions: Benjamin Graham, Joel Greenblatt (Magic Formula), William O'Neil (CAN SLIM).
+
+Modules are shown **side by side, never blended** into one score. Buffett and Camillo look for opposite things, so a combined score would cancel signals out.
+
+## Universe
+
+US-listed stocks with **market cap of at least $300 million** (see [config/universe.yaml](config/universe.yaml)), which drops micro-caps with thin, noisy free data while keeping far more names than the S&P 1500. Macro modules use a fixed list of ETFs, Treasury yields and gold.
+
+## Free data sources
+
+| Data | Source |
+|---|---|
+| Company financials (10+ years) | SEC EDGAR XBRL "company facts" API |
+| Insider trades | SEC Form 4 filings |
+| Investor holdings | SEC 13F filings |
+| Macro (Fed balance sheet, real rates, yield curve, credit spreads, dollar, inflation, GDP) | FRED (free API key, stored as a GitHub Actions secret) |
+| Treasury yields / T-bills | Treasury.gov |
+| Prices and market caps | Free end-of-day price feed (to be chosen) |
+| Consumer trend signal | Wikipedia page views API (Google Trends as an optional, flaky extra) |
+
+## How it works
+
+Free sources can't be called directly from a browser (the SEC blocks browser requests and FRED needs a key), so the project has two parts:
+
+1. **Data pipeline** (`pipeline/`, Python): runs once a day on GitHub Actions, pulls the sources above, computes every module's scores, and writes one JSON file to `data/`.
+2. **Web page** (`web/`): a static site (GitHub Pages) that only reads that JSON file.
+
+```
+pipeline/   daily data job and module scoring code
+web/        leaderboard and detail pages
+data/       generated scores (written by the pipeline)
+config/     universe and module settings
+docs/       module specs
+```
+
+## Roadmap
+
+1. Buffett module end to end: SEC EDGAR pull, scoring, one leaderboard column and detail view
+2. Lynch module
+3. Druckenmiller + Soros flag, then Dalio (needs the FRED key)
+4. Camillo (experimental)
+5. Daily GitHub Actions run and GitHub Pages hosting
+
+## Disclaimer
+
+For education and research only. This is not investment advice. Free data can be late, incomplete or wrong; check anything important against the original filings.

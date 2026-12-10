@@ -1,0 +1,19 @@
+# Stock universe for the stock-picking modules (Buffett, Lynch, Camillo).
+stocks:
+  country: US
+  exchanges: [NYSE, NASDAQ, NYSE American]
+  min_market_cap_usd: 300000000   # $300M
+  exclude:
+    - ADRs and foreign private issuers   # no 10-K data in SEC XBRL
+    - SPACs and blank-check companies
+    - closed-end funds and trusts
+
+# Fixed asset list for the macro modules (Druckenmiller, Dalio).
+macro_assets:
+  equities: [SPY, QQQ, IWM, XLK, XLF, XLE, XLV, XLY, XLP, XLI, XLU, XLB, XLRE, XLC]
+  treasuries: [BIL, SHY, IEF, TLT]
+  inflation_protected: [TIP]
+  gold: [GLD]
+  commodities: [DBC]
+  dollar: [UUP]
+  credit: [LQD, HYG]
