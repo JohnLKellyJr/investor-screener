@@ -192,6 +192,10 @@ def _derive(rows: list[dict]) -> None:
         r["long_term_debt"] = lt
         short = r["short_debt"] or 0
         r["total_debt"] = (lt or 0) + short if (lt is not None or r["short_debt"] is not None) else None
+        # Some companies (J&J, Merck) don't tag operating income; use pre-tax income plus interest.
+        if r.get("operating_income") is None and r.get("pretax_income") is not None:
+            r["operating_income"] = r["pretax_income"] + (r.get("interest_expense") or 0)
+            r["_filed"]["operating_income"] = r["_filed"].get("pretax_income", "")
         r["free_cash_flow"] = (r["operating_cash_flow"] - (r["capex"] or 0)) if r["operating_cash_flow"] is not None else None
 
 

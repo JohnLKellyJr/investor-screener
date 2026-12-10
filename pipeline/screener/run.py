@@ -30,7 +30,7 @@ log = logging.getLogger("screener")
 
 ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_TREASURY = 0.045
-TABLE_VERSION = 3
+TABLE_VERSION = 4
 
 
 def load_yaml(path: Path) -> dict:
