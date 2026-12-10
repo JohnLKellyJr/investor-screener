@@ -21,7 +21,9 @@ SEC_HOSTS = {"www.sec.gov": 0.12, "data.sec.gov": 0.12}  # ~8 requests/second
 LISTED_EXCHANGES = {"NYSE", "Nasdaq"}  # SEC lists NYSE American under NYSE
 
 # SIC codes (https://www.sec.gov/search-filings/standard-industrial-classification-sic-code-list)
-BANK_SIC = {6021, 6022, 6029, 6035, 6036, 6099, 6111, 6712}
+# Banks, plus lenders, card issuers and broker-dealers (AmEx 6199, Goldman/Morgan Stanley 6211):
+# their debt is raw material, so debt payoff, interest burden and ROIC don't fit them.
+BANK_SIC = {6021, 6022, 6029, 6035, 6036, 6099, 6111, 6141, 6153, 6159, 6199, 6211, 6712}
 INSURER_SIC = {6311, 6321, 6331, 6351, 6361, 6399, 6411}
 REIT_SIC = {6798}
 SPAC_SIC = {6770}

@@ -163,6 +163,26 @@ def roic_by_year(rows):
     return out
 
 
+def roa_by_year(rows):
+    out, prev = [], None
+    for r in rows:
+        ta = r.get("total_assets")
+        avg = (ta + prev) / 2 if (ta is not None and prev is not None) else ta
+        prev = ta
+        ni = r.get("net_income")
+        out.append(ni / avg if (ni is not None and avg and avg > 0) else None)
+    return out
+
+
+def stable_cash_flow(ten) -> bool:
+    """Operating cash flow positive in every year we have (at least 7) and never below half
+    its median: the kind of franchise (Coca-Cola, Pepsi) that can carry more debt safely."""
+    ocf = [r.get("operating_cash_flow") for r in ten]
+    if len(ocf) < 7 or any(x is None or x <= 0 for x in ocf):
+        return False
+    return min(ocf) >= 0.5 * statistics.median(ocf)
+
+
 def roe_by_year(rows):
     out, prev = [], None
     for r in rows:
@@ -252,10 +272,17 @@ def evaluate(inp: Inputs) -> dict:
        "Net income positive in ≥9 of the last 10 years, no loss in the last 5 "
        "(insurers may have one loss year, since stock-market swings in their portfolios now count as profit or loss)")
 
-    if financial:
+    if inp.kind == "bank":
+        med_roe = median(roe)
+        med_roa = median(roa_by_year(rows)[-10:])
+        ko("min_quality", "Minimum quality (ROE or ROA)",
+           (med_roe is not None and med_roe >= 0.10) or (med_roa is not None and med_roa >= 0.01),
+           f"10-year median ROE {pct(med_roe)}, ROA {pct(med_roa)}",
+           "Banks and brokers: 10-year median ROE ≥ 10% or ROA ≥ 1% (debt payoff, interest burden and ROIC don't apply to lenders)")
+    elif financial:
         med_roe = median(roe)
         ko("min_quality", "Minimum quality (ROE)", med_roe is not None and med_roe >= 0.12,
-           f"10-year median ROE {pct(med_roe)}", "Financials: 10-year median ROE ≥ 12% (ROIC is not meaningful for banks and insurers)")
+           f"10-year median ROE {pct(med_roe)}", "Insurers: 10-year median ROE ≥ 12% (ROIC is not meaningful for insurers)")
     else:
         med_roic = median(roic)
         ko("min_quality", "Minimum quality (ROIC)", med_roic is not None and med_roic >= 0.12,
@@ -264,11 +291,15 @@ def evaluate(inp: Inputs) -> dict:
         last = ten[-1] if ten else {}
         avg_ni5 = statistics.mean(_clean(ni[-5:])) if _clean(ni[-5:]) else None
         ltd = last.get("long_term_debt") or 0
-        debt_ok = avg_ni5 is not None and avg_ni5 > 0 and ltd <= 4 * avg_ni5
+        stable = stable_cash_flow(ten)
+        limit = 6 if stable else 4
+        debt_ok = avg_ni5 is not None and avg_ni5 > 0 and ltd <= limit * avg_ni5
         ratio = (ltd / avg_ni5) if (avg_ni5 and avg_ni5 > 0) else None
         ko("debt", "Debt payoff", debt_ok,
-           f"Long-term debt {money(ltd)} = {ratio:.1f}× average net income" if ratio is not None else "Average net income not positive",
-           "Long-term debt ≤ 4× average net income (last 5 years)")
+           (f"Long-term debt {money(ltd)} = {ratio:.1f}× average net income"
+            + (" (limit 6×: very steady cash flow)" if stable else "")) if ratio is not None else "Average net income not positive",
+           "Long-term debt ≤ 4× average net income (last 5 years); ≤ 6× if operating cash flow was positive "
+           "every year and never fell below half its median")
 
         oi3 = _clean(_vals(ten[-3:], "operating_income"))
         ie3 = _clean(_vals(ten[-3:], "interest_expense"))

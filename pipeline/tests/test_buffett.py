@@ -393,3 +393,27 @@ def test_insurer_may_have_one_paper_loss_year():
     assert not insurer_paper_loss_ok("insurer", [5, -1, 7, 8, 9, 10, -3, 12, 13, 14])
     rows = [{"net_income": x} for x in ni]
     assert quick_profit_check(rows, "insurer") and not quick_profit_check(rows, "company")
+
+
+def test_stable_cash_flow_allows_more_debt():
+    from screener.buffett import stable_cash_flow
+    steady = [{"operating_cash_flow": x} for x in [9, 10, 11, 10, 9, 12, 10, 8, 11, 10]]
+    shaky = [{"operating_cash_flow": x} for x in [9, 10, 2, 10, 9, 12, 10, 8, 11, 10]]
+    assert stable_cash_flow(steady) and not stable_cash_flow(shaky)
+    assert not stable_cash_flow(steady[:5])
+
+
+def test_operating_income_falls_back_to_pretax_plus_interest():
+    from screener.financials import _derive
+    keys = ["eps_diluted", "net_income", "shares_diluted", "gross_profit", "revenue", "cost_of_revenue",
+            "lt_debt_total", "lt_debt_noncurrent", "lt_debt_current", "short_debt", "operating_cash_flow", "capex"]
+    r = {k: None for k in keys}
+    r.update({"operating_income": None, "pretax_income": 100.0, "interest_expense": 5.0, "_filed": {}})
+    _derive([r])
+    assert r["operating_income"] == 105.0
+
+
+def test_roa_by_year():
+    from screener.buffett import roa_by_year
+    rows = [{"net_income": 10, "total_assets": 1000}, {"net_income": 12, "total_assets": 1000}]
+    assert roa_by_year(rows) == [0.01, 0.012]

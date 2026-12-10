@@ -120,3 +120,9 @@ The spec leaves a few details open. The code (`pipeline/screener/buffett.py`) se
 - **Leaderboard column:** Wonderful companies that passed every knockout, ordered Strong buy candidate → Buffett buy zone → Watchlist, then by quality score.
 
 **Companies that changed SEC filer.** When a company moves its listing to a new holding company (Exxon in 2026, BlackRock in 2024), the new filer has little 10-K history. `config/predecessors.yaml` names the old filer, and the screener joins its annual data in front of the new filer's. Years the new filer reports itself win.
+
+**Banks, lenders and brokers.** Card issuers, consumer lenders and broker-dealers (SIC 6141, 6153, 6159, 6199, 6211, e.g. AmEx, Goldman Sachs, Morgan Stanley) are treated like banks. Debt is their raw material, so debt payoff, interest burden and ROIC are skipped. Their minimum quality test is a 10-year median ROE of at least 10% or ROA of at least 1%.
+
+**Steady franchises can carry more debt.** If operating cash flow was positive every year and never fell below half its median, long-term debt may be up to 6× average net income instead of 4× (Coca-Cola, PepsiCo).
+
+**Missing operating income.** Some companies (J&J, Merck) don't tag operating income in XBRL. The code then uses pre-tax income plus interest expense.
