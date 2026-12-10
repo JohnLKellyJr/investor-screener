@@ -200,9 +200,11 @@ def main(argv=None) -> int:
 
     # Cheap pre-filter: anyone with a loss last calendar year fails the "no loss in 5 years" knockout.
     year = date.today().year
+    prefiltered: list[str] = []
     frame = sec.frame("us-gaap", "NetIncomeLoss", "USD", f"CY{year - 1}") or sec.frame("us-gaap", "NetIncomeLoss", "USD", f"CY{year - 2}")
     if frame and not args.tickers:
         before = len(listings)
+        prefiltered = sorted(l.ticker for l in listings if frame.get(l.cik, 1) <= 0)
         listings = [l for l in listings if frame.get(l.cik, 1) > 0]
         log.info("Pre-filter dropped %d companies with a loss last year", before - len(listings))
     if args.limit:
@@ -249,6 +251,7 @@ def main(argv=None) -> int:
         res["cik"] = listing.cik
         return ("scored", res)
 
+    dropped: list[dict] = []
     done = 0
     last_log = time.time()
     with ThreadPoolExecutor(max_workers=args.workers) as pool:
@@ -262,6 +265,9 @@ def main(argv=None) -> int:
                 log.warning("%s failed: %s", listing.ticker, exc)
                 status, payload = "too_short_or_losses", None
             counts[status] += 1
+            if status != "scored":
+                dropped.append({"ticker": listing.ticker, "name": listing.name, "reason": status,
+                                **({"type": payload} if status == "excluded_type" else {})})
             if status == "scored":
                 results.append(payload)
             elif status == "excluded_type":
@@ -285,6 +291,10 @@ def main(argv=None) -> int:
         "sources": ["SEC EDGAR XBRL company facts and submissions", "Yahoo Finance / Stooq end-of-day prices", "FRED (DGS10, GDP, NCBEELQ027S)"],
     }
     payload = write_output(Path(args.out), results, meta)
+    # Why each listed company is not in the results, so a missing name can be looked up.
+    (Path(args.out) / "buffett_excluded.json").write_text(json.dumps(
+        {"pre_filtered_loss_last_year": prefiltered, "companies": sorted(dropped, key=lambda d: d["ticker"])},
+        separators=(",", ":")))
     log.info("HTTP: %s", fetcher.stats)
     if counts["skipped_time_budget"]:
         log.warning("Time budget reached: %d companies skipped this run", counts["skipped_time_budget"])

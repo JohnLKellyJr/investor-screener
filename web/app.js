@@ -240,7 +240,23 @@
     if (!c) {
       app.innerHTML = `<div class="crumbs"><a href="#/">Leaderboard</a> / <a href="#/buffett">Warren Buffett</a> / ${esc(ticker)}</div>
         <div class="card empty-state"><h2>${esc(ticker)} is not in today's Buffett results</h2>
-        <p class="muted">It may be under $300M, unprofitable in the last 5 years, a REIT or utility, or missing price data.</p></div>`;
+        <p class="muted" id="why">It may be under $300M, unprofitable in the last 5 years, a REIT or utility, or missing price data.</p></div>`;
+      const ex = state.excluded || (state.excluded = await fetchJSON("buffett_excluded.json"));
+      const why = document.getElementById("why");
+      if (ex && why) {
+        const REASONS = {
+          no_10k: "No 10-K annual data in SEC filings (often a foreign company filing 20-F reports, or a fund).",
+          excluded_type: "Excluded by the Buffett rules (REITs, utilities and SPACs are not scored).",
+          too_short_or_losses: "Fewer than 7 years of annual data, or a loss in one of the last 5 years.",
+          no_price: "No price data was available today.",
+          below_min_cap: "Market cap is under $300M.",
+          skipped_time_budget: "Not reached before today's run hit its time limit.",
+        };
+        const hit = (ex.companies || []).find((d) => d.ticker === ticker);
+        if (hit) why.textContent = REASONS[hit.reason] || hit.reason;
+        else if ((ex.pre_filtered_loss_last_year || []).includes(ticker)) why.textContent = "Reported a loss last year, so it fails the “no loss in 5 years” rule.";
+        else why.textContent = "Not listed on NYSE or Nasdaq as common stock in SEC's ticker list.";
+      }
       return;
     }
     const v = c.valuation || {};

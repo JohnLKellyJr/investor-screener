@@ -278,3 +278,13 @@ def test_eps_derived_when_only_per_class_eps_reported():
     del facts["facts"]["us-gaap"]["EarningsPerShareDiluted"]
     rows = annual_table(facts)
     assert rows[-1]["eps_diluted"] == pytest.approx(data[2025]["net_income"] / data[2025]["shares_diluted"])
+
+
+def test_listings_prefer_common_stock():
+    from screener.sec import parse_listings
+    payload = {"fields": ["cik", "name", "ticker", "exchange"], "data": [
+        [1, "Pref Co", "ANG-PD", "NYSE"], [1, "Pref Co", "ANG", "NYSE"],
+        [2, "Berkshire", "BRK-B", "NYSE"], [2, "Berkshire", "BRK-A", "NYSE"],
+        [3, "Only Pref", "XYZ-PB", "NYSE"], [4, "OTC Co", "OTCX", "OTC"]]}
+    got = {l.cik: l.ticker for l in parse_listings(payload)}
+    assert got == {1: "ANG", 2: "BRK-B"}

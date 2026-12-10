@@ -5,6 +5,7 @@ than 10 requests per second. Set SEC_USER_AGENT, for example "investor-screener 
 """
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
 from datetime import date, timedelta
 
@@ -75,14 +76,7 @@ class SEC:
         payload = self.f.get_json(TICKERS_URL, ttl=24 * 3600)
         if not payload:
             raise RuntimeError("Could not download the SEC ticker list (check SEC_USER_AGENT and network access)")
-        idx = {name: i for i, name in enumerate(payload["fields"])}
-        seen: dict[int, Listing] = {}
-        for row in payload["data"]:
-            cik, name, ticker, exch = row[idx["cik"]], row[idx["name"]], row[idx["ticker"]], row[idx["exchange"]]
-            if exch not in LISTED_EXCHANGES or not ticker or cik in seen:
-                continue
-            seen[cik] = Listing(int(cik), name, ticker, exch)
-        return list(seen.values())
+        return parse_listings(payload)
 
     def profile(self, cik: int) -> Profile | None:
         data = self.f.get_json(SUBMISSIONS_URL.format(cik=cik), ttl=20 * 3600)
@@ -99,6 +93,25 @@ class SEC:
         if not data:
             return {}
         return {int(d["cik"]): float(d["val"]) for d in data.get("data", [])}
+
+
+_NOT_COMMON = re.compile(r"-(P[A-Z]?|W[ST]?|U|R|RT|WI)$")
+
+
+def parse_listings(payload: dict) -> list[Listing]:
+    """One listing per company on NYSE/Nasdaq. Common stock wins over preferred shares,
+    warrants, units and rights, which SEC sometimes lists first."""
+    idx = {name: i for i, name in enumerate(payload["fields"])}
+    best: dict[int, Listing] = {}
+    for row in payload["data"]:
+        cik, name, ticker, exch = row[idx["cik"]], row[idx["name"]], row[idx["ticker"]], row[idx["exchange"]]
+        if exch not in LISTED_EXCHANGES or not ticker:
+            continue
+        cik = int(cik)
+        current = best.get(cik)
+        if current is None or (_NOT_COMMON.search(current.ticker) and not _NOT_COMMON.search(ticker)):
+            best[cik] = Listing(cik, name, ticker, exch)
+    return [l for l in best.values() if not _NOT_COMMON.search(l.ticker)]
 
 
 def parse_profile(data: dict, today: date | None = None) -> Profile:
