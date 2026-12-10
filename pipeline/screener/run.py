@@ -70,11 +70,13 @@ def merge_predecessor(old_rows, new_rows):
     return sorted(kept + list(new_rows), key=lambda r: r["fy_end"])
 
 
-def quick_profit_check(rows) -> bool:
+def quick_profit_check(rows, kind=None) -> bool:
     """Cheap version of the first knockout, so prices are only fetched for plausible names."""
     ni = [r.get("net_income") for r in rows[-10:]]
     if len(ni) < 7:
         return False
+    if buffett.insurer_paper_loss_ok(kind, ni):
+        return True
     last5 = ni[-5:]
     return all(x is not None and x > 0 for x in last5)
 
@@ -275,7 +277,7 @@ def main(argv=None) -> int:
             shares = shares or old_shares
         if not rows:
             return ("no_10k", None)
-        if not quick_profit_check(rows):
+        if not quick_profit_check(rows, prof.kind):
             return ("too_short_or_losses", None)
         ph = prices.history(listing.ticker)
         if ph is None:
