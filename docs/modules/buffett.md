@@ -118,3 +118,5 @@ The spec leaves a few details open. The code (`pipeline/screener/buffett.py`) se
 - **Buyback timing** needs at least 3 years of buybacks and 5 years with a positive P/E; otherwise it is n/a.
 - **Insider ownership** is not scored: it lives in proxy statements and Form 4 filings that free structured data doesn't cover well. The detail page links the latest 10-K for reading the letter yourself.
 - **Leaderboard column:** Wonderful companies that passed every knockout, ordered Strong buy candidate → Buffett buy zone → Watchlist, then by quality score.
+
+**Companies that changed SEC filer.** When a company moves its listing to a new holding company (Exxon in 2026, BlackRock in 2024), the new filer has little 10-K history. `config/predecessors.yaml` names the old filer, and the screener joins its annual data in front of the new filer's. Years the new filer reports itself win.

@@ -365,3 +365,20 @@ def test_share_change_warning():
     assert share_change_warning(110e6, rows) is None
     assert "+80%" in share_change_warning(180e6, rows)
     assert share_change_warning(15e6, rows).startswith("Share count changed -85%")
+
+
+def test_merge_predecessor_joins_old_history_and_new_years_win():
+    from screener.run import merge_predecessor
+    old = [{"fy_end": f"{y}-12-31", "net_income": 1} for y in range(2015, 2026)]
+    new = [{"fy_end": "2025-12-31", "net_income": 2}, {"fy_end": "2026-12-31", "net_income": 3}]
+    rows = merge_predecessor(old, new)
+    assert [r["fy_end"][:4] for r in rows] == [str(y) for y in range(2015, 2027)]
+    assert rows[-2]["net_income"] == 2 and rows[-1]["net_income"] == 3
+    assert merge_predecessor(old, None) == old
+
+
+def test_predecessor_config_loads():
+    import yaml
+    from pathlib import Path
+    cfg = yaml.safe_load((Path(__file__).resolve().parents[2] / "config" / "predecessors.yaml").read_text())
+    assert cfg["XOM"] == 34088
