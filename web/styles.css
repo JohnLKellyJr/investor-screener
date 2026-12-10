@@ -121,3 +121,4 @@ tbody tr.link:hover { background: #f6f8fb; }
 .gauge i { position: absolute; top: -4px; width: 3px; height: 16px; background: var(--ink); border-radius: 2px; }
 .note { font-size: 13px; color: var(--muted); margin: 6px 0 0; }
 .empty-state { text-align: center; padding: 60px 20px; }
+.warn { background: var(--ok-bg); color: var(--ok); border: 1px solid #f2dfa8; border-radius: 8px; padding: 10px 14px; margin-bottom: 14px; font-size: 14px; }

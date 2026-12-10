@@ -103,6 +103,8 @@ def summary_row(res: dict) -> dict:
         "passed_knockouts": res["passed_knockouts"],
         "failed_knockouts": [k["label"] for k in res["knockouts"] if not k["passed"]],
         "ratings": {m["key"]: m["rating"] for m in res["metrics"]},
+        "value_range": v.get("value_range"),
+        "returns_declining": bool(res.get("warnings")),
     }
 
 
