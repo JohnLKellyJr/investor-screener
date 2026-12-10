@@ -240,7 +240,7 @@
     tb.innerHTML = rows.map((c, i) => `<tr class="link" data-t="${esc(c.ticker)}">
       <td class="muted small">${i + 1}</td>
       <td><b>${esc(c.ticker)}</b> <span class="muted small">${esc(c.name)}</span><div class="muted small">${esc(c.sector_group || "")}</div></td>
-      <td>${verdictPill(c.verdict)}${c.returns_declining ? ' <span class="pill mid" title="Recent returns are well below the 10-year median">Returns declining</span>' : ""}</td>
+      <td>${verdictPill(c.verdict)}${c.returns_declining ? ' <span class="pill mid" title="Recent returns are well below the 10-year median">Returns declining</span>' : ""}${c.share_count_changed ? ' <span class="pill mid" title="Share count changed a lot since the last annual report (merger or spin-off?)">Merger/spin-off?</span>' : ""}</td>
       <td class="num">${c.quality_score.toFixed(0)}<span class="bar"><i style="width:${Math.max(0, Math.min(100, c.quality_score))}%"></i></span></td>
       <td class="small">${esc(c.price_rating || "–")}</td>
       <td class="num">${pct(c.margin_of_safety, 0)}</td>

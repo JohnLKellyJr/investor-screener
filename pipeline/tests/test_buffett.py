@@ -357,3 +357,11 @@ def test_profile_latest_10k_url():
             "accessionNumber": ["x", "0000320193-25-000079", "old"], "primaryDocument": ["a.htm", "aapl-20250927.htm", "b.htm"]}}}
     assert parse_profile(data, today=date(2025, 12, 5)).latest_10k_url == \
         "https://www.sec.gov/Archives/edgar/data/320193/000032019325000079/aapl-20250927.htm"
+
+
+def test_share_change_warning():
+    from screener.run import share_change_warning
+    rows = [{"shares_diluted": 100e6}]
+    assert share_change_warning(110e6, rows) is None
+    assert "+80%" in share_change_warning(180e6, rows)
+    assert share_change_warning(15e6, rows).startswith("Share count changed -85%")

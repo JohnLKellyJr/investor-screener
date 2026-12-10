@@ -92,6 +92,19 @@ def choose_shares(cover_shares, rows, ph):
     return cover_shares, None
 
 
+def share_change_warning(shares_now, rows):
+    """Flag when today's share count is far from the last annual report's (mergers, spin-offs,
+    big issues or buybacks): per-share history then mixes the old and new company."""
+    diluted = next((r.get("shares_diluted") for r in reversed(rows) if r.get("shares_diluted")), None)
+    if not shares_now or not diluted:
+        return None
+    ratio = shares_now / diluted
+    if 0.67 <= ratio <= 1.5:
+        return None
+    return (f"Share count changed {ratio - 1:+.0%} since the last annual report (often a merger, spin-off or large "
+            "share issue). Ten-year history describes the company before that change, so check the latest 10-Q.")
+
+
 def summary_row(res: dict) -> dict:
     v = res.get("valuation") or {}
     return {
@@ -105,7 +118,8 @@ def summary_row(res: dict) -> dict:
         "failed_knockouts": [k["label"] for k in res["knockouts"] if not k["passed"]],
         "ratings": {m["key"]: m["rating"] for m in res["metrics"]},
         "value_range": v.get("value_range"),
-        "returns_declining": bool(res.get("warnings")),
+        "returns_declining": any(w.startswith("Returns declining") for w in res.get("warnings", [])),
+        "share_count_changed": any(w.startswith("Share count changed") for w in res.get("warnings", [])),
         "sector_group": res.get("sector_group", "Other"),
     }
 
@@ -259,6 +273,9 @@ def main(argv=None) -> int:
         ))
         if shares_note:
             res["notes"].append(shares_note)
+        changed = share_change_warning(shares_now, rows)
+        if changed:
+            res["warnings"].append(changed)
         res["sic"] = prof.sic
         res["sector_group"] = sector_group(prof.sic)
         res["latest_10k_url"] = prof.latest_10k_url
