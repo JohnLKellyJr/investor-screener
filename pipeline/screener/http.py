@@ -18,15 +18,35 @@ log = logging.getLogger(__name__)
 class Fetcher:
     """GET with a per-host minimum interval between requests, retries and caching."""
 
+    # After this many failures in a row, a host is treated as down for the rest of the run,
+    # so one blocked source can't stall the whole job in retries.
+    BREAKER_LIMIT = 30
+
     def __init__(self, user_agent: str, cache_dir: str | os.PathLike | None = None,
-                 min_interval: dict[str, float] | None = None, timeout: float = 30):
+                 min_interval: dict[str, float] | None = None, timeout: float = 30,
+                 retries: dict[str, int] | None = None):
         self.session = requests.Session()
         self.session.headers.update({"User-Agent": user_agent, "Accept-Encoding": "gzip, deflate"})
         self.cache_dir = Path(cache_dir) if cache_dir else None
         self.min_interval = min_interval or {}
         self.timeout = timeout
+        self.retries = retries or {}
         self._last: dict[str, float] = {}
         self._lock = threading.Lock()
+        self.failures_in_row: dict[str, int] = {}
+        self.stats: dict[str, dict[str, int]] = {}
+
+    def _record(self, host: str, outcome: str) -> None:
+        with self._lock:
+            st = self.stats.setdefault(host, {})
+            st[outcome] = st.get(outcome, 0) + 1
+            if outcome in ("ok", "not_found"):
+                self.failures_in_row[host] = 0
+            elif outcome == "failed":
+                self.failures_in_row[host] = self.failures_in_row.get(host, 0) + 1
+
+    def host_down(self, host: str) -> bool:
+        return self.failures_in_row.get(host, 0) >= self.BREAKER_LIMIT
 
     # -- cache -------------------------------------------------------------
     def _cache_path(self, url: str) -> Path | None:
@@ -68,8 +88,12 @@ class Fetcher:
             self._last[host] = time.monotonic()
 
     def get(self, url: str, *, params: dict | None = None, headers: dict | None = None,
-            retries: int = 4) -> requests.Response | None:
+            retries: int | None = None) -> requests.Response | None:
         host = urlparse(url).netloc
+        if self.host_down(host):
+            self._record(host, "skipped_host_down")
+            return None
+        retries = self.retries.get(host, 3) if retries is None else retries
         delay = 2.0
         for attempt in range(retries + 1):
             self._wait_turn(host)
@@ -79,13 +103,22 @@ class Fetcher:
                 log.debug("GET %s failed: %s", url, exc)
                 resp = None
             if resp is not None and resp.status_code == 200:
+                self._record(host, "ok")
                 return resp
             if resp is not None and resp.status_code == 404:
+                self._record(host, "not_found")
                 return None
             if attempt < retries:
-                time.sleep(delay)
+                wait = delay
+                if resp is not None and resp.status_code == 429:
+                    try:
+                        wait = max(wait, min(float(resp.headers.get("Retry-After", 0)), 60.0))
+                    except ValueError:
+                        pass
+                time.sleep(wait)
                 delay *= 2
-        log.debug("GET %s gave up", url)
+        self._record(host, "failed")
+        log.debug("GET %s gave up (%s)", url, resp.status_code if resp is not None else "no response")
         return None
 
     def get_json(self, url: str, *, ttl: float | None = None, params: dict | None = None,
