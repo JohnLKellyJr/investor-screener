@@ -177,3 +177,14 @@ details.sectors summary::-webkit-details-marker { display: none; }
 .tabs a:hover { text-decoration: none; }
 .playbook ul { margin: 0; padding-left: 18px; }
 .playbook li { margin: 6px 0; }
+
+/* Druckenmiller: regime gauge, line charts */
+.gauge.dr { background: linear-gradient(90deg, #f6c6c1 0%, #eef0f3 40%, #eef0f3 64%, #cfe9da 100%); }
+.regime-line { padding: 8px 16px; border-bottom: 1px solid var(--line); background: #fafbfc; }
+.regime-line a { color: var(--ink); }
+.chart { position: relative; }
+.chart svg { width: 100%; height: auto; display: block; }
+.chart.spark svg { max-width: 150px; }
+.chart .tip { position: absolute; top: -6px; background: var(--ink); color: #fff; font-size: 12px; padding: 3px 8px; border-radius: 6px; pointer-events: none; white-space: nowrap; }
+.chart .tip span { color: #c8d0da; margin-left: 4px; }
+.chart.spark .tip { top: -22px; }

@@ -20,7 +20,7 @@ from pathlib import Path
 
 import yaml
 
-from . import buffett, lynch, young_buffett
+from . import buffett, druckenmiller, lynch, young_buffett
 from .financials import annual_table, apply_splits, latest_shares_outstanding, trailing_twelve_months
 from .http import Fetcher
 from .macro import FRED_HOSTS, Macro
@@ -259,6 +259,77 @@ def write_young_output(out_dir: Path, results: list[dict], meta: dict) -> dict:
     return payload
 
 
+def write_druckenmiller_output(out_dir: Path, built: dict, meta: dict) -> dict:
+    """Write data/druckenmiller.json (dashboard + asset list) and data/druckenmiller/<TICKER>.json."""
+    out_dir.mkdir(parents=True, exist_ok=True)
+    detail_dir = out_dir / "druckenmiller"
+    detail_dir.mkdir(exist_ok=True)
+    for old in detail_dir.glob("*.json"):
+        old.unlink()
+    assets = built["assets"]
+    for a in assets:
+        (detail_dir / f"{a['ticker']}.json").write_text(json.dumps(_round({**a, "regime": built["regime"]}), separators=(",", ":")))
+    rows = [druckenmiller.summary_row(a) for a in assets]
+    verdicts = {v: 0 for v in druckenmiller.VERDICT_RANK}
+    for r in rows:
+        verdicts[r["verdict"]] += 1
+    holdings = built.get("holdings")
+    owned = {}
+    if holdings:
+        for h in holdings["positions"]:
+            if h.get("ticker") and not h.get("put_call"):
+                owned[h["ticker"]] = {"value": h["value"], "weight": h["weight"], "change": h["change"]}
+    order = ["L", "F", "R", "Y", "C", "D", "I"]
+    payload = {
+        "module": "druckenmiller",
+        "title": "Stanley Druckenmiller",
+        "question": "Is liquidity helping or hurting markets, and which assets have the macro wind and the price trend behind them?",
+        **meta,
+        "regime": built["regime"],
+        "signals": [built["signals"][k] for k in order if k in built["signals"]],
+        "tbill": {"yield": built["extra"].get("tbill_yield"), "as_of": built["extra"].get("tbill_as_of")},
+        "missing_series": built["extra"].get("missing_series", []),
+        "missing_assets": built.get("missing_assets", []),
+        "counts": {"assets": len(rows), "verdicts": verdicts,
+                   "soros_flags": sum(1 for r in rows if r.get("soros"))},
+        "verdict_order": list(druckenmiller.VERDICT_RANK),
+        "verdict_blurbs": druckenmiller.VERDICT_BLURB,
+        "top10": [r["ticker"] for r in rows if r["verdict_rank"] <= 2][:10],
+        "assets": rows,
+        "holdings": holdings,
+        "owned": owned,
+    }
+    (out_dir / "druckenmiller.json").write_text(json.dumps(_round(payload), separators=(",", ":")))
+    return payload
+
+
+def run_druckenmiller(fetcher, prices, listings, cache: Path, out_dir: Path, base_meta: dict) -> dict | None:
+    """The macro module. Its own failure never stops the stock modules."""
+    started = time.time()
+    try:
+        macro_cfg = load_yaml(ROOT / "config" / "universe.yaml").get("macro_assets", {}) or {}
+        tickers = [t for group in macro_cfg.values() for t in (group or [])] or None
+        built = druckenmiller.build(fetcher, prices, listings, cache, tickers)
+        if not built["assets"]:
+            log.error("Druckenmiller: no asset prices; not writing the module")
+            return None
+        payload = write_druckenmiller_output(out_dir, built, {
+            **base_meta, "runtime_seconds": round(time.time() - started),
+            "universe": {"description": f"{len(built['assets'])} ETFs and markets: US stocks and sectors, foreign stocks, "
+                                        "Treasuries, T-bills, credit, gold, commodities, currencies and bitcoin"},
+            "sources": ["FRED (net liquidity, Fed funds, real rates, yield curve, junk spreads, dollar, CPI, T-bills)",
+                        "Yahoo Finance monthly prices with dividends", "SEC EDGAR 13F (Duquesne Family Office)",
+                        "OpenFIGI (CUSIP to ticker)"],
+        })
+        log.info("Druckenmiller: regime %s (%.0f), %d assets, %d holdings, %ds", payload["regime"]["label"],
+                 payload["regime"]["score"] or 0, len(payload["assets"]),
+                 len((payload.get("holdings") or {}).get("positions", [])), round(time.time() - started))
+        return payload
+    except Exception as exc:
+        log.exception("Druckenmiller module failed: %s", exc)
+        return None
+
+
 def _round(obj):
     if isinstance(obj, float):
         return round(obj, 6) if abs(obj) < 1e4 else round(obj)
@@ -278,6 +349,7 @@ def main(argv=None) -> int:
     ap.add_argument("--workers", type=int, default=6)
     ap.add_argument("--time-budget", type=float, default=95,
                     help="minutes; companies not reached by then are skipped so results are still written")
+    ap.add_argument("--only", choices=["stocks", "druckenmiller"], help="run just the stock modules or just Druckenmiller")
     ap.add_argument("-v", "--verbose", action="store_true")
     args = ap.parse_args(argv)
     logging.basicConfig(level=logging.DEBUG if args.verbose else logging.INFO, format="%(asctime)s %(message)s")
@@ -295,7 +367,7 @@ def main(argv=None) -> int:
     lynch_overrides = {k.upper(): v for k, v in (load_yaml(ROOT / "config" / "lynch_overrides.yaml") or {}).items()}
 
     cache = Path(args.cache)
-    fetcher = Fetcher(ua, cache_dir=cache, min_interval={**SEC_HOSTS, **PRICE_HOSTS, **FRED_HOSTS}, retries=PRICE_RETRIES, timeouts=PRICE_TIMEOUTS)
+    fetcher = Fetcher(ua, cache_dir=cache, min_interval={**SEC_HOSTS, **PRICE_HOSTS, **FRED_HOSTS, **druckenmiller.OPENFIGI_HOSTS}, retries=PRICE_RETRIES, timeouts=PRICE_TIMEOUTS)
     sec, prices, macro = SEC(fetcher), Prices(fetcher), Macro(fetcher)
 
     started = time.time()
@@ -310,8 +382,13 @@ def main(argv=None) -> int:
         log.error("No price source is reachable from this machine; stocks can't be valued. Stopping early.")
         return 1
 
-    insider_data = Insiders(fetcher, cache).summary()
     listings = sec.listings()
+    if args.only != "stocks":
+        run_druckenmiller(fetcher, prices, listings, cache, Path(args.out), {
+            "generated_at": datetime.now(timezone.utc).isoformat(timespec="seconds"), "http_stats": fetcher.stats})
+        if args.only == "druckenmiller":
+            return 0
+    insider_data = Insiders(fetcher, cache).summary()
     if args.tickers:
         wanted = {t.strip().upper() for t in args.tickers.split(",")}
         listings = [l for l in listings if l.ticker.upper() in wanted]
