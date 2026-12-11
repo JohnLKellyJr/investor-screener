@@ -171,14 +171,15 @@ def test_eligibility():
     assert lynch.eligibility(rows, None, "utility") is None     # Lynch owned utilities as slow growers
 
 
-def test_sort_key_orders_by_verdict_then_peg():
+def test_sort_key_orders_by_verdict_then_story_then_peg():
     rows = [
-        {"verdict_rank": 2, "peg_dividend_adjusted": 0.5, "story_score": 80, "category": lynch.FAST},
-        {"verdict_rank": 1, "peg_dividend_adjusted": 0.9, "story_score": 70, "category": lynch.FAST},
-        {"verdict_rank": 1, "peg_dividend_adjusted": 0.4, "story_score": 70, "category": lynch.STALWART},
+        {"t": "a", "verdict_rank": 2, "peg_dividend_adjusted": 0.5, "story_score": 95, "category": lynch.FAST},
+        {"t": "b", "verdict_rank": 1, "peg_dividend_adjusted": 0.9, "story_score": 70, "category": lynch.FAST},
+        {"t": "c", "verdict_rank": 1, "peg_dividend_adjusted": 0.4, "story_score": 70, "category": lynch.STALWART},
+        {"t": "d", "verdict_rank": 1, "peg_dividend_adjusted": 0.8, "story_score": 90, "category": lynch.FAST},
+        {"t": "e", "verdict_rank": 1, "peg_dividend_adjusted": 0.2, "story_score": 100, "category": lynch.FAST, "too_cheap": True},
     ]
-    ordered = sorted(rows, key=lynch.sort_key)
-    assert [r["peg_dividend_adjusted"] for r in ordered] == [0.4, 0.9, 0.5]
+    assert [r["t"] for r in sorted(rows, key=lynch.sort_key)] == ["d", "c", "b", "e", "a"]
 
 
 # ---------------------------------------------------------------- end to end (no network)
@@ -219,6 +220,12 @@ def test_run_main_writes_both_modules(tmp_path, monkeypatch):
     monkeypatch.setattr(runmod, "SEC", FakeSEC)
     monkeypatch.setattr(runmod, "Prices", FakePrices)
     monkeypatch.setattr(runmod, "Macro", FakeMacro)
+
+    class FakeInsiders:
+        def __init__(self, f, c): pass
+        def summary(self): return {1: {"bought": 250_000.0, "sold": 0.0, "buyers": 2, "sellers": 0, "last_buy": "2026-11-02"}}
+
+    monkeypatch.setattr(runmod, "Insiders", FakeInsiders)
     monkeypatch.setenv("SEC_USER_AGENT", "test test@example.com")
     assert runmod.main(["--out", str(tmp_path / "data"), "--cache", str(tmp_path / "cache"), "--workers", "1"]) == 0
 
@@ -234,6 +241,7 @@ def test_run_main_writes_both_modules(tmp_path, monkeypatch):
     assert bx == {"BACK": "too_short_or_losses", "RENT": "excluded_type"}
     assert lx == {"RENT": "excluded_type"}
     assert l["counts"]["scored"] == 2 and b["counts"]["scored"] == 1
+    assert next(c for c in l["companies"] if c["ticker"] == "STDY")["insider_buying"]
 
 
 def test_growth_uses_lower_of_5_and_10_years():
@@ -265,3 +273,71 @@ def test_fast_compounder_in_cyclical_industry_is_not_cyclical():
         r["eps_diluted"] *= f
         r["net_income"] *= f
     assert run(rows, sic=3674)["category"] != lynch.CYCLICAL
+
+
+def test_too_cheap_flag():
+    rows = rows_for(growth=0.20, payout=0, debt=1e9)
+    rows[-1]["equity"] = rows[-1]["net_income"] * 2      # keep it from being an asset play
+    res = run(rows, pe=4)
+    assert res["category"] == lynch.FAST and res["too_cheap"] and any(w.startswith("Too cheap?") for w in res["warnings"])
+    assert not run(rows, pe=12)["too_cheap"]
+
+
+def test_bank_checks():
+    rows = rows_for(growth=0.08)
+    for r in rows:
+        r["loans"] = r["total_assets"] * 0.6
+        r["credit_provision"] = r["loans"] * 0.03          # a consumer lender's losses
+    res = run(rows, kind="bank", sic=6141)
+    m = {x["key"]: x for x in res["metrics"]}
+    assert m["credit_losses"]["rating"] == "Poor"
+    assert m["roa"]["rating"] in ("Ideal", "OK", "Poor") and m["steady_profits"]["rating"] == "Ideal"
+    assert "peak_earnings" in m and "combined_ratio" not in m
+    ins = {x["key"] for x in run(rows, kind="insurer", sic=6331)["metrics"]}
+    assert "combined_ratio" in ins and "credit_losses" not in ins
+
+
+def test_financial_at_peak_earnings_is_capped():
+    rows = rows_for(growth=0.02, payout=0)
+    ttm = {"net_income": rows[-1]["net_income"] * 2.5, "end": "2026-09-30", "months": 9}
+    res = run(rows, kind="insurer", sic=6331, ttm=ttm, pe=3)
+    assert res["price_rating"] != lynch.UNDER
+
+
+def test_insider_metric():
+    rows = rows_for(growth=0.10)
+    m = lambda res: next(x for x in res["metrics"] if x["key"] == "insiders")
+    assert m(run(rows))["rating"] == "n/a"
+    buy = {"bought": 300_000.0, "sold": 0.0, "buyers": 1, "sellers": 0, "last_buy": "2026-10-01"}
+    assert m(run(rows, insiders=buy, insider_data=True))["rating"] == "Ideal"
+    sell = {"bought": 0.0, "sold": 9e6, "buyers": 0, "sellers": 3, "last_buy": None}
+    res = run(rows, insiders=sell, insider_data=True)
+    assert m(res)["rating"] == "n/a" and "sold" in m(res)["display"]
+
+
+def test_insider_zip_parsing():
+    import io
+    import zipfile
+    from datetime import date
+    from screener.insiders import parse_zip, zip_links
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as zf:
+        zf.writestr("SUBMISSION.tsv", "ACCESSION_NUMBER\tDOCUMENT_TYPE\tISSUERCIK\n"
+                    "a1\t4\t320193\na2\t4\t320193\na3\t4\t789\na4\t3\t320193\n")
+        zf.writestr("REPORTINGOWNER.tsv", "ACCESSION_NUMBER\tRPTOWNERCIK\tRPTOWNER_RELATIONSHIP\n"
+                    "a1\t11\tDirector\na2\t12\tOfficer\na3\t13\tTenPercentOwner\n")
+        zf.writestr("NONDERIV_TRANS.tsv", "ACCESSION_NUMBER\tTRANS_DATE\tTRANS_CODE\tTRANS_SHARES\tTRANS_PRICEPERSHARE\n"
+                    "a1\t15-MAR-2026\tP\t1000\t50\n"
+                    "a2\t01-APR-2026\tS\t200\t60\n"
+                    "a2\t01-APR-2026\tM\t999\t1\n"
+                    "a1\t15-MAR-2024\tP\t1000\t50\n"
+                    "a3\t02-MAY-2026\tP\t1000\t10\n")
+    out = {}
+    parse_zip(buf.getvalue(), date(2025, 12, 11), out)
+    assert out[320193]["bought"] == 50_000 and out[320193]["sold"] == 12_000
+    assert out[320193]["buyers"] == {"11"} and out[320193]["last_buy"] == "2026-03-15"
+    assert 789 not in out                     # 10% holder buying is not an insider signal
+    html = '<a href="/files/structureddata/data/insider-transactions-data-sets/2025q4_form345.zip">' \
+           '<a href="https://www.sec.gov/files/x/2026q3_form345.zip">'
+    assert zip_links(html) == ["https://www.sec.gov/files/x/2026q3_form345.zip",
+                               "https://www.sec.gov/files/structureddata/data/insider-transactions-data-sets/2025q4_form345.zip"]

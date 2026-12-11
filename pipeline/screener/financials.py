@@ -89,6 +89,19 @@ FIELDS: dict[str, tuple[str, list[str], str, str]] = {
     "net_interest_income": ("us-gaap", ["InterestIncomeExpenseNet", "InterestIncomeExpenseAfterProvisionForLoanLoss"], "USD", DURATION),
     "noninterest_income": ("us-gaap", ["NoninterestIncome"], "USD", DURATION),
     "noninterest_expense": ("us-gaap", ["NoninterestExpense"], "USD", DURATION),
+    "credit_provision": ("us-gaap", [
+        "ProvisionForLoanLeaseAndOtherLosses",
+        "ProvisionForLoanAndLeaseLosses",
+        "ProvisionForCreditLossesNet",
+        "FinancingReceivableCreditLossExpenseReversal",
+        "ProvisionForLoanLossesExpensed",
+    ], "USD", DURATION),
+    "loans": ("us-gaap", [
+        "LoansAndLeasesReceivableNetReportedAmount",
+        "FinancingReceivableExcludingAccruedInterestAfterAllowanceForCreditLoss",
+        "LoansAndLeasesReceivableNetOfDeferredIncome",
+        "LoansReceivableNet",
+    ], "USD", INSTANT),
     # Insurers
     "premiums_earned": ("us-gaap", ["PremiumsEarnedNet", "PremiumsEarnedNetPropertyAndCasualty"], "USD", DURATION),
     "claims": ("us-gaap", ["PolicyholderBenefitsAndClaimsIncurredNet", "IncurredClaimsPropertyCasualtyAndLiability", "BenefitsLossesAndExpenses"], "USD", DURATION),

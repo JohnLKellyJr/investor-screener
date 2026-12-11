@@ -1,9 +1,9 @@
 # Manual answers for the Peter Lynch module's checklist, by ticker.
 # A "no" (or false) on any question lowers that stock's story grade one step.
-# Questions: two_minute_story, insiders_buying, dull_or_overlooked, not_diworsifying
+# Questions: two_minute_story, know_the_product, dull_or_overlooked, not_diworsifying
 #
 # Example:
 # NKE:
 #   two_minute_story: "yes"
-#   insiders_buying: "no"
+#   know_the_product: "no"
 {}

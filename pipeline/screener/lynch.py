@@ -47,6 +47,8 @@ MIN_YEARS = 5
 SLOW_MAX = 0.05            # EPS growth per year below this: slow grower
 FAST_MIN = 0.15            # at or above this: fast grower
 GROWTH_CAP = 0.25          # Lynch doubted growth above 25% a year could last; PEG uses at most this
+TOO_CHEAP_PE = 6           # below this P/E, Lynch would ask what the market fears
+INSIDER_MIN_BUY = 100_000  # open-market buying that counts as a signal (or 2+ insiders buying)
 RECOVERY_PE = 15           # turnarounds: value = normal (10-year median) earnings × 15
 CYCLICAL_DROPS = 2         # cyclical industry and at least this many years with EPS down >20%
 
@@ -70,7 +72,7 @@ CYCLICAL_SIC = [
 
 MANUAL_CHECKS = {
     "two_minute_story": "The two-minute drill: can I explain why I own it, what has to happen for it to do well, and what could go wrong?",
-    "insiders_buying": "Are insiders buying shares with their own money (SEC Form 4)?",
+    "know_the_product": "Do I know the product or service from my own life or work? Lynch's best ideas came from the mall, not Wall Street.",
     "dull_or_overlooked": "Is it dull, disagreeable, overlooked by Wall Street, or a spin-off? Lynch liked those.",
     "not_diworsifying": "Is it avoiding 'diworseification', buying unrelated businesses with its profits?",
 }
@@ -95,6 +97,8 @@ class Inputs:
     sector: str = ""
     overrides: dict | None = None
     restatements: list | None = None
+    insiders: dict | None = None    # insiders.Insiders.summary() entry for this company
+    insider_data: bool = False      # whether insider data was available this run at all
 
 
 # ---------------------------------------------------------------------------
@@ -301,9 +305,7 @@ def evaluate(inp: Inputs) -> dict:
     # ---------------- balance sheet ----------------
     cat = "Balance sheet"
     if financial:
-        ea = (last["equity"] / last["total_assets"]) if (last.get("equity") and last.get("total_assets")) else None
-        M.append(metric("equity_to_assets", "Equity ÷ assets", cat, ea, band(ea, 0.08, 0.055), pct(ea),
-                        "Ideal ≥8% · OK 5.5–8% · Poor <5.5% (Lynch's test for banks and savings & loans)"))
+        M += financial_metrics(inp, rows, earnings)
     else:
         eq, debt = last.get("equity"), last.get("total_debt") or 0
         de = debt / eq if (eq and eq > 0) else None
@@ -343,11 +345,13 @@ def evaluate(inp: Inputs) -> dict:
         rg = growth_rate(rev, 3)
         M.append(metric("sales_growth", "Sales growth (3 years)", cat, rg, band(rg, 0.12, 0.06), pct(rg),
                         "Ideal ≥12% a year · OK 6–12% · Poor <6% (growth should come from sales, not cost cuts)"))
-        dil = dilution(rows)
-        M.append(metric("dilution", "Share count change (3 years)", cat, dil,
-                        band(dil, 0.01, 0.03, higher_is_better=False) if dil is not None else NA,
-                        pct(dil) + "/yr" if dil is not None else None,
-                        "Ideal <1% a year · OK 1–3% · Poor >3% (growth paid for by issuing shares)"))
+    dil = dilution(rows)
+    M.append(metric("buybacks", "Share count change (3 years)", cat, dil,
+                    (IDEAL if dil <= -0.005 else OK if dil <= 0.02 else POOR) if dil is not None else NA,
+                    f"{dil * 100:+.1f}%/yr" if dil is not None else None,
+                    "Ideal shrinking ≥0.5% a year (buybacks) · OK up to +2% · Poor more than +2% (Lynch liked companies "
+                    "buying back their own shares and disliked dilution)"))
+    M.append(insider_metric(inp))
     if category in (SLOW, STALWART):
         M.append(dividend_record(rows))
         M.append(payout_metric(rows))
@@ -401,6 +405,17 @@ def evaluate(inp: Inputs) -> dict:
         price_rating = FAIRLY
         warnings.append("Earnings are well above their 10-year median. For a cyclical that can be a peak, when a low P/E "
                         "is a trap (Lynch), so the price is capped at Fairly priced.")
+    peak = next((m for m in M if m["key"] == "peak_earnings"), None)
+    if financial and peak and peak["rating"] == POOR and price_rating == UNDER:
+        price_rating = FAIRLY
+        warnings.append("Earnings are far above their 10-year median. Lenders and insurers have good and bad years "
+                        "(credit losses, catastrophes), and a low P/E on peak earnings can mislead, so the price is "
+                        "capped at Fairly priced.")
+    too_cheap = bool(pe and pe < TOO_CHEAP_PE and category not in (TURNAROUND, ASSET))
+    if too_cheap:
+        warnings.append(f"Too cheap? The P/E is {pe:.1f}. Lynch warned that a very low P/E usually means the market "
+                        "expects earnings to fall. Find out why before treating it as a bargain. It is listed after "
+                        "stocks with the same verdict and left out of the leaderboard top 10.")
     if inp.restatements:
         warnings.append("8-K item 4.02 (financials can no longer be relied on) filed " + ", ".join(inp.restatements) + ".")
     if category == TURNAROUND:
@@ -423,6 +438,8 @@ def evaluate(inp: Inputs) -> dict:
         "verdict": verdict, "verdict_rank": rank,
         "metrics": M, "manual_checklist": manual, "notes": notes, "warnings": warnings,
         "recent_earnings_falling": bool(trend is not None and trend < -0.20),
+        "too_cheap": too_cheap,
+        "insider_buying": bool(inp.insiders and insider_metric(inp)["rating"] == IDEAL),
         "history": history_table(ten, eps[-len(ten):]),
     }
 
@@ -451,6 +468,77 @@ def inventory_metric(rows):
     rating = IDEAL if gap <= 0 else OK if gap <= 0.05 else POOR
     return metric("inventory", "Inventory growth vs sales growth", "Balance sheet", gap, rating,
                   f"Inventory {pct(ig, 0)}, sales {pct(sg, 0)}", rule, f"Fiscal {b['fy']} against fiscal {a['fy']}")
+
+
+def financial_metrics(inp, rows, earnings):
+    """Lynch's checks for banks, savings & loans and insurers (One Up on Wall Street, ch. 13:
+    capital, profitability, and how much goes bad)."""
+    cat = "Balance sheet"
+    ten = rows[-10:]
+    last = rows[-1]
+    M = []
+    ea = (last["equity"] / last["total_assets"]) if (last.get("equity") and last.get("total_assets")) else None
+    M.append(metric("equity_to_assets", "Equity ÷ assets", cat, ea, band(ea, 0.08, 0.055), pct(ea),
+                    "Ideal ≥8% · OK 5.5–8% · Poor <5.5% (Lynch's test for banks and savings & loans)"))
+    roas = []
+    for a, b in zip(rows[-4:-1], rows[-3:]):
+        if b.get("net_income") is not None and a.get("total_assets") and b.get("total_assets"):
+            roas.append(b["net_income"] / ((a["total_assets"] + b["total_assets"]) / 2))
+    roa = sum(roas) / len(roas) if roas else None
+    M.append(metric("roa", "Return on assets (3-year average)", cat, roa, band(roa, 0.012, 0.008), pct(roa, 2),
+                    "Ideal ≥1.2% · OK 0.8–1.2% · Poor <0.8% (a lender earning little on its assets has no room for bad loans)"))
+    if inp.kind == "bank":
+        pairs = [(r.get("credit_provision"), r.get("loans")) for r in rows[-3:]]
+        pairs = [(p, l) for p, l in pairs if p is not None and l]
+        loss = sum(p for p, _ in pairs) / sum(l for _, l in pairs) if pairs else None
+        M.append(metric("credit_losses", "Credit losses ÷ loans (3 years)", cat, loss,
+                        band(loss, 0.004, 0.010, higher_is_better=False) if loss is not None else NA, pct(loss, 2),
+                        "Ideal <0.4% a year · OK 0.4–1.0% · Poor >1.0% (Lynch avoided lenders making risky loans)",
+                        None if pairs else "Loan-loss provision or loan balance not reported in a standard way"))
+    else:
+        crs = []
+        for r in rows[-5:]:
+            prem, claims = r.get("premiums_earned"), r.get("claims")
+            if prem and claims is not None:
+                crs.append((claims + (r.get("acquisition_costs") or 0) + (r.get("other_underwriting") or 0)) / prem)
+        cr = sum(crs) / len(crs) if crs else None
+        M.append(metric("combined_ratio", "Combined ratio (5-year average)", cat, cr,
+                        band(cr, 0.95, 1.0, higher_is_better=False) if cr is not None else NA, pct(cr, 0),
+                        "Ideal <95% · OK 95–100% · Poor >100% (above 100% the insurer loses money on its policies)",
+                        None if crs else "Premiums or claims not reported in a standard way (common for life insurers)"))
+    ni = [r.get("net_income") for r in ten]
+    known = [x for x in ni if x is not None]
+    ups = sum(1 for x in known if x > 0)
+    M.append(metric("steady_profits", "Profitable years (last 10)", "Growth & story", ups if known else None,
+                    (IDEAL if ups == len(known) else OK if ups >= len(known) - 1 else POOR) if len(known) >= 5 else NA,
+                    f"{ups} of {len(known)}" if known else None, "Ideal every year · OK one loss year · Poor more"))
+    normal = median(ni)
+    pos = earnings / normal if (normal and normal > 0 and earnings) else None
+    M.append(metric("peak_earnings", "Earnings against their 10-year median", "Growth & story", pos,
+                    band(pos, 1.5, 2.0, higher_is_better=False) if pos is not None else NA,
+                    f"{pos:.2f}×" if pos is not None else None,
+                    "Ideal <1.5× · OK 1.5–2× · Poor >2× (record earnings at a lender or insurer often don't last)"))
+    return M
+
+
+def insider_metric(inp):
+    """Open-market buying by officers and directors in the last 12 months. Only buying counts:
+    Lynch said insiders sell for many reasons but buy for one. No buying is not held against a
+    company (n/a, left out of the score)."""
+    rule = (f"Ideal: insiders bought shares on the open market in the last 12 months (≥{money(INSIDER_MIN_BUY)} or "
+            "2+ insiders). Not scored otherwise: selling is common and usually means little")
+    if not inp.insider_data:
+        return metric("insiders", "Insider buying (last 12 months)", "Growth & story", None, NA, None, rule,
+                      "SEC insider data was not available this run")
+    s = inp.insiders or {}
+    bought, sold, buyers = s.get("bought", 0.0), s.get("sold", 0.0), s.get("buyers", 0)
+    signal = bought >= INSIDER_MIN_BUY or buyers >= 2
+    if bought:
+        disp = f"{buyers} bought {money(bought)}" + (f"; sold {money(sold)}" if sold else "")
+    else:
+        disp = "No open-market buying" + (f"; {money(sold)} sold" if sold else "")
+    return metric("insiders", "Insider buying (last 12 months)", "Growth & story", bought, IDEAL if signal else NA, disp,
+                  rule, f"Latest purchase {s['last_buy']}" if s.get("last_buy") else None)
 
 
 def dilution(rows):
@@ -500,17 +588,21 @@ def history_table(ten, eps):
 # leaderboard ordering
 
 def sort_key(row: dict):
-    """Verdict first, then the price measure (lowest PEG first), then the story score."""
+    """Verdict first; within a verdict, suspiciously cheap stocks last, then the best story
+    first, with the lowest PEG breaking ties. A great company at a fair price ranks above a
+    weaker one at a lower price, as on the Buffett list."""
     main = row.get("peg_dividend_adjusted")
     if row.get("category") == TURNAROUND or row.get("category") == ASSET:
         main = None
-    return (row.get("verdict_rank", 99), main if main is not None else 9, -row.get("story_score", 0))
+    return (row.get("verdict_rank", 99), bool(row.get("too_cheap")), -row.get("story_score", 0),
+            main if main is not None else 9)
 
 
 def summary_row(res: dict) -> dict:
     keys = ("ticker", "name", "exchange", "sector", "kind", "price", "market_cap", "category", "pe", "peg",
             "peg_dividend_adjusted", "dividend_yield", "growth_5y", "growth_used", "story_score", "story_grade",
-            "price_rating", "verdict", "verdict_rank", "fair_value", "upside", "recent_earnings_falling")
+            "price_rating", "verdict", "verdict_rank", "fair_value", "upside", "recent_earnings_falling",
+            "too_cheap", "insider_buying")
     row = {k: res.get(k) for k in keys}
     row["sector_group"] = res.get("sector_group", "Other")
     row["ratings"] = {m["key"]: m["rating"] for m in res["metrics"]}

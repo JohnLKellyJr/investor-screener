@@ -12,6 +12,8 @@
     { key: "dalio", name: "Ray Dalio", style: "All Weather regimes", photo: "Ray_Dalio_Sept_23_2017_NYC.jpg", hue: 280 },
     { key: "camillo", name: "Chris Camillo", style: "Social arbitrage (experimental)", hue: 340 },
   ];
+  // To use your own photo, put it in web/img/investors/ and set photoFile: "img/investors/<name>.jpg"
+  // (and photoCredit: "who took it") on the investor above.
   // Investor portraits: freely licensed photos from Wikimedia Commons where one exists, loaded
   // from Commons with a link to the file page (author and licence). Initials show underneath
   // and stay visible when there is no free photo or it fails to load.
@@ -21,11 +23,13 @@
     const m = MODULES.find((x) => x.key === key);
     if (!m) return "";
     const initials = m.name.split(" ").map((w) => w[0]).join("").slice(0, 2);
-    const img = m.photo ? `<img src="${esc(COMMONS(m.photo, big ? 160 : 80))}" alt="" loading="lazy" onerror="this.remove()">` : "";
+    const src = m.photoFile ? m.photoFile : m.photo ? COMMONS(m.photo, big ? 160 : 80) : null;
+    const img = src ? `<img src="${esc(src)}" alt="" loading="lazy" onerror="this.remove()">` : "";
     return `<span class="avatar${big ? " big" : ""}" style="--hue:${m.hue}" aria-hidden="true">${esc(initials)}${img}</span>`;
   }
   function photoCredit(key) {
     const m = MODULES.find((x) => x.key === key);
+    if (m && m.photoFile) return m.photoCredit ? `<p class="note">Photo of ${esc(m.name)}: ${esc(m.photoCredit)}.</p>` : "";
     return m && m.photo ? `<p class="note">Photo of ${esc(m.name)}: <a href="${esc(COMMONS_PAGE(m.photo))}" target="_blank" rel="noopener">Wikimedia Commons</a> (author and licence on the file page).</p>` : "";
   }
   const QUALITY = ["Wonderful", "Good/Fair", "Fails"];
@@ -172,7 +176,7 @@
           <ol>${items || `<li class="empty muted small" style="padding:16px">No wonderful companies passed today.</li>`}</ol></section>`;
       }
       if (m.key === "lynch" && ly) {
-        const top = ly.companies.filter((c) => c.verdict_rank <= 2 && visible(c)).slice(0, 10);
+        const top = ly.companies.filter((c) => c.verdict_rank <= 2 && !c.too_cheap && visible(c)).slice(0, 10);
         const items = top.map((c, i) => `<li><a href="#/lynch/${encodeURIComponent(c.ticker)}"><span class="rank">${i + 1}</span>
             ${logo(c.ticker)}<span><span class="tk">${esc(c.ticker)}</span> ${lynchPill(c.verdict)}<span class="nm">${esc(c.category)} · PEG ${pegText(c)}</span></span></a></li>`).join("");
         return `<section class="card col">${head}
@@ -185,7 +189,7 @@
       <p class="lede">Each column is one investor's rules applied to US stocks over $300M. Columns are never blended. Click a column or ticker for the reasoning.</p>
       ${d ? marketCards(d) : ""}
       <div class="grid board">${cols}</div>
-      <p class="note">Buffett column: Wonderful companies (quality score 80+) that passed every knockout, best price first. Lynch column: strong stories (score 70+) that are undervalued or fairly priced, lowest PEG first.${state.hidden.size ? ` Hiding ${state.hidden.size} sector(s); change this on a module page.` : ""}</p>
+      <p class="note">Buffett column: Wonderful companies (quality score 80+) that passed every knockout, best price first. Lynch column: strong stories (score 70+) that are undervalued or fairly priced, best story first; P/Es under 6 are left out until you check why they are so cheap.${state.hidden.size ? ` Hiding ${state.hidden.size} sector(s); change this on a module page.` : ""}</p>
       <p class="note">Investor photos are freely licensed images from Wikimedia Commons where one exists (credits on each investor's page); the others show initials.</p>`;
   }
 
@@ -453,7 +457,7 @@
           <th class="sortable num" data-sort="growth_5y">EPS growth (5y)</th>
           <th class="sortable num" data-sort="dividend_yield">Yield</th>
           <th class="sortable num" data-sort="market_cap">Market cap</th></tr></thead><tbody></tbody></table></div>
-        <p class="note">PEG here is dividend-adjusted, Lynch's refinement for dividend payers: P/E ÷ (EPS growth % + dividend yield %). Turnarounds and asset plays are priced on recovery earnings or assets instead, so their PEG shows n/a.</p>
+        <p class="note">PEG here is dividend-adjusted, Lynch's refinement for dividend payers: P/E ÷ (EPS growth % + dividend yield %). Turnarounds and asset plays are priced on recovery earnings or assets instead, so their PEG shows n/a. Within each verdict the best story comes first, with the lowest PEG breaking ties; stocks flagged "Too cheap?" come last.</p>
       </div>`;
 
     app.querySelectorAll(".cell").forEach((b) => b.addEventListener("click", () => {
@@ -497,7 +501,7 @@
       <td class="muted small">${i + 1}</td>
       <td><div class="co">${logo(c.ticker)}<div><b>${esc(c.ticker)}</b> <span class="muted small">${esc(c.name)}</span><div class="muted small">${esc(c.sector_group || "")}</div></div></div></td>
       <td class="small">${esc(c.category)}</td>
-      <td>${lynchPill(c.verdict)}${c.recent_earnings_falling ? ' <span class="pill mid" title="Net income over the last 12 months is well below the last annual report">Earnings falling</span>' : ""}${c.share_count_changed ? ' <span class="pill mid" title="Share count changed a lot since the last annual report (merger or spin-off?)">Merger/spin-off?</span>' : ""}</td>
+      <td>${lynchPill(c.verdict)}${c.too_cheap ? ' <span class="pill bad" title="P/E under 6: Lynch warned a very low P/E usually means the market expects earnings to fall">Too cheap?</span>' : ""}${c.insider_buying ? ' <span class="pill good" title="Officers or directors bought shares on the open market in the last 12 months">Insiders buying</span>' : ""}${c.recent_earnings_falling ? ' <span class="pill mid" title="Net income over the last 12 months is well below the last annual report">Earnings falling</span>' : ""}${c.share_count_changed ? ' <span class="pill mid" title="Share count changed a lot since the last annual report (merger or spin-off?)">Merger/spin-off?</span>' : ""}</td>
       <td class="num">${c.story_score.toFixed(0)}<span class="bar"><i style="width:${Math.max(0, Math.min(100, c.story_score))}%"></i></span></td>
       <td class="num">${pegText(c)}</td>
       <td class="num">${num(c.pe, 1)}</td>
