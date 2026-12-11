@@ -91,3 +91,11 @@ def test_collapsing_earnings_flag():
     rows[-1] = row(2025, ni=10.0)
     res = yb.evaluate(inputs(rows, mcap=200))
     assert any(f.startswith("Earnings collapsing") for f in res["flags"]) and res["verdict"] != "Graham bargain"
+
+
+def test_price_failure_share_blocks_rate_limited_runs():
+    from screener.run import MAX_PRICE_FAILURES, price_failure_share
+    healthy = {"no_price": 46, "scored": 2283, "below_min_cap": 479}
+    limited = {"no_price": 1437, "scored": 965, "below_min_cap": 286}
+    assert price_failure_share(healthy) < MAX_PRICE_FAILURES < price_failure_share(limited)
+    assert price_failure_share({}) == 0.0

@@ -227,6 +227,18 @@ def write_lynch_output(out_dir: Path, results: list[dict], meta: dict) -> dict:
     return payload
 
 
+MAX_PRICE_FAILURES = 0.15   # above this share of priced-or-failed companies, the run is not published
+
+
+def price_failure_share(counts: dict) -> float:
+    """Share of companies that got as far as pricing but had no price. A healthy run is ~2%;
+    a high share means the price source was rate-limiting us, and the results would be missing
+    hundreds of companies, so they should not replace yesterday's."""
+    failed = counts.get("no_price", 0)
+    reached = failed + counts.get("scored", 0) + counts.get("below_min_cap", 0)
+    return failed / reached if reached else 0.0
+
+
 def money_short(x: float) -> str:
     return f"${x / 1e9:g}B" if x >= 1e9 else f"${x / 1e6:g}M"
 
@@ -542,6 +554,12 @@ def main(argv=None) -> int:
         "treasury_10y": {"value": treasury, "as_of": treasury_date, "note": treasury_note, "source": "FRED DGS10"},
         "http_stats": fetcher.stats,
     }
+    worst = max(price_failure_share(counts[m]) for m in MODULES)
+    if worst > MAX_PRICE_FAILURES:
+        log.error("%.0f%% of companies got no price (the price source was likely rate-limiting this run). "
+                  "Not writing results, so the last good data stays on the site. Try again later.", worst * 100)
+        log.info("HTTP: %s", fetcher.stats)
+        return 1
     out_dir = Path(args.out)
     skipped = counts["buffett"].get("skipped_time_budget", 0)
     payload = write_output(out_dir, results["buffett"], {
