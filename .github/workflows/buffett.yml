@@ -1,4 +1,4 @@
-name: Investor screener (Buffett + Lynch)
+name: Investor screener (all modules)
 
 on:
   schedule:
@@ -40,7 +40,7 @@ jobs:
           key: screener-cache-${{ github.run_id }}
           restore-keys: screener-cache-
 
-      - name: Run the Buffett and Lynch modules
+      - name: Run the Druckenmiller, Buffett, Young Buffett and Lynch modules
         working-directory: pipeline
         env:
           SEC_USER_AGENT: ${{ secrets.SEC_USER_AGENT }}

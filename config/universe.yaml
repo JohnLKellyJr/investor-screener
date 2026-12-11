@@ -9,12 +9,17 @@ stocks:
     - SPACs and blank-check companies
     - closed-end funds and trusts
 
-# Fixed asset list for the macro modules (Druckenmiller, Dalio).
+# Fixed asset list for the macro modules (Druckenmiller, Dalio). Names, asset classes and how each
+# reacts to the macro signals are in pipeline/screener/druckenmiller.py (ASSETS); a ticker added here
+# needs an entry there too.
 macro_assets:
   equities: [SPY, QQQ, IWM, XLK, XLF, XLE, XLV, XLY, XLP, XLI, XLU, XLB, XLRE, XLC]
+  foreign_equities: [EFA, EEM]
   treasuries: [BIL, SHY, IEF, TLT]
   inflation_protected: [TIP]
-  gold: [GLD]
-  commodities: [DBC]
+  gold: [GLD, SLV]
+  commodities: [DBC, USO, CPER]
   dollar: [UUP]
+  currencies: [FXE, FXY]
   credit: [LQD, HYG]
+  crypto: [BTC-USD]

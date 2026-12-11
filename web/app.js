@@ -10,7 +10,7 @@
     { key: "young", name: "Young Buffett", style: "1956–69: cheap, small, overlooked", live: true,
       photoFile: "img/investors/buffett.jpg", color: "#3aa0ff", href: "young-buffett" },
     { key: "lynch", name: "Peter Lynch", style: "Growth at a reasonable price", live: true, photoFile: "img/investors/lynch.jpg", color: "#ffb547" },
-    { key: "druckenmiller", name: "Stan Druckenmiller", style: "Top-down macro (+ Soros flag)", color: "#ff7a59" },
+    { key: "druckenmiller", name: "Stan Druckenmiller", style: "Liquidity and macro trends (+ Soros flag)", live: true, color: "#ff7a59" },
     { key: "dalio", name: "Ray Dalio", style: "All Weather regimes", color: "#8b7cf6" },
     { key: "camillo", name: "Chris Camillo", style: "Social arbitrage (experimental)", color: "#ff5fa2" },
   ];
@@ -162,8 +162,8 @@
 
   // ------------------------------------------------------------------ leaderboard
   async function renderLeaderboard() {
-    const [d, ly, yb] = await Promise.all([loadBuffett(), loadLynch(), loadYoung()]);
-    if (!d && !ly) return emptyState();
+    const [d, ly, yb, dr] = await Promise.all([loadBuffett(), loadLynch(), loadYoung(), loadDruck()]);
+    if (!d && !ly && !dr) return emptyState();
     const cols = MODULES.map((m) => {
       const head = `<header class="inv">${avatar(m.key)}<div><a href="#/${m.href || m.key}">${esc(m.name)}</a><div class="style">${esc(m.style)}</div></div></header>`;
       if (m.key === "buffett" && d) {
@@ -191,21 +191,30 @@
         return `<section class="card col">${head}
           <ol>${items || `<li class="empty muted small" style="padding:16px">No strong stories at a reasonable price today.</li>`}</ol></section>`;
       }
+      if (m.key === "druckenmiller" && dr) {
+        const top = dr.assets.filter((a) => a.verdict_rank <= 2).slice(0, 10);
+        const g = dr.regime || {};
+        const items = top.map((a, i) => `<li><a href="#/druckenmiller/${encodeURIComponent(a.ticker)}"><span class="rank">${i + 1}</span>
+            ${logo(drName(a.ticker))}<span><span class="tk">${esc(drName(a.ticker))}</span> ${drPill(a.verdict)}<span class="nm">${esc(a.name)} · 6 mo ${signedPct(a.r6)}</span></span></a></li>`).join("");
+        return `<section class="card col">${head}
+          <div class="regime-line small"><a href="#/druckenmiller">Regime: <b>${esc(g.label || "–")}</b>${g.score != null ? " (" + g.score.toFixed(0) + "/100)" : ""}</a></div>
+          <ol>${items || `<li class="empty muted small" style="padding:16px">Nothing has both the macro tailwind and a rising price today. Cash (T-bills) is a position too.</li>`}</ol></section>`;
+      }
       return `<section class="card col soon"><header class="inv">${avatar(m.key)}<div><span style="font-weight:650">${esc(m.name)}</span><div class="style">${esc(m.style)}</div></div></header>
           <div class="empty">${m.live ? "No data yet" : "Coming soon"}</div></section>`;
     }).join("");
     app.innerHTML = `<h1>Leaderboard</h1>
-      <p class="lede">Each column is one investor's rules applied to US stocks over $300M ($50M for Young Buffett). Columns are never blended. Click a column or ticker for the reasoning.</p>
+      <p class="lede">Each column is one investor's rules applied to US stocks over $300M ($50M for Young Buffett), or for Druckenmiller, to whole markets: stocks, bonds, T-bills, gold, currencies and bitcoin. Columns are never blended. Click a column or ticker for the reasoning.</p>
       ${d ? marketCards(d) : ""}
-      ${consensus(d, ly)}
+      ${consensus(d, ly, dr)}
       <div class="grid board">${cols}</div>
-      <p class="note">Buffett column: Wonderful companies (quality score 80+) that passed every knockout, best price first. Young Buffett column: net-nets and Graham bargains with at most one trap flag, from US stocks over $50M. Lynch column: strong stories (score 80+) that are undervalued or fairly priced, best story first; P/Es under 6 are left out until you check why they are so cheap.${state.hidden.size ? ` Hiding ${state.hidden.size} sector(s); change this on a module page.` : ""}</p>
+      <p class="note">Buffett column: Wonderful companies (quality score 80+) that passed every knockout, best price first. Young Buffett column: net-nets and Graham bargains with at most one trap flag, from US stocks over $50M. Lynch column: strong stories (score 80+) that are undervalued or fairly priced, best story first; P/Es under 6 are left out until you check why they are so cheap. Druckenmiller column: markets (ETFs, gold, T-bills, bitcoin) with a macro tailwind and a rising price, then those with a rising price alone.${state.hidden.size ? ` Hiding ${state.hidden.size} sector(s); change this on a module page.` : ""}</p>
 `;
   }
 
   // Where the investors agree: stocks that one investor rates a buy and at least one other rates
   // a buy or highly. Each investor's own verdict is shown; nothing is blended into one score.
-  function consensus(d, ly) {
+  function consensus(d, ly, dr) {
     if (!d || !ly) return "";
     const views = {};
     const add = (t, row, key, level, href, pill) => {
@@ -218,6 +227,11 @@
     ly.companies.forEach((c) => {
       const level = c.too_cheap ? 0 : c.verdict_rank <= 2 ? 2 : c.verdict_rank <= 4 ? 1 : 0;
       if (level) add(c.ticker, c, "lynch", level, "#/lynch/" + encodeURIComponent(c.ticker), lynchPill(c.verdict));
+    });
+    // Druckenmiller rates markets, not stocks; his actual 13F holdings count as a supporting view.
+    Object.entries((dr && dr.owned) || {}).forEach(([t, o]) => {
+      if (views[t]) views[t].list.push({ key: "druckenmiller", level: 1, href: "#/druckenmiller/holdings", rank: 3,
+        pill: `<span class="pill good" title="In Duquesne Family Office's latest 13F">Owns it${o.weight != null ? " · " + pct(o.weight, 1) : ""}</span>` });
     });
     const top = Object.values(views)
       .filter((v) => v.list.length >= 2 && v.list.some((x) => x.level === 2) && visible(v))
@@ -232,7 +246,7 @@
         <ul>${v.list.map((x) => `<li><a href="${x.href}">${avatar(x.key)}<span>${x.pill}</span></a></li>`).join("")}</ul>
       </div>`).join("");
     return `<h2>Where the investors agree</h2>
-      <p class="note" style="margin:-6px 0 12px">Stocks one investor rates a buy and another rates a buy or highly (Buffett: Watchlist; Lynch: Watchlist or Cheap, check the story). Each investor's own verdict is shown; nothing is averaged. Stocks rated a buy by more investors come first, then the strongest verdicts.</p>
+      <p class="note" style="margin:-6px 0 12px">Stocks one investor rates a buy and another rates a buy or highly (Buffett: Watchlist; Lynch: Watchlist or Cheap, check the story; Druckenmiller: he owns it, per his latest 13F). Each investor's own verdict is shown; nothing is averaged. Stocks rated a buy by more investors come first, then the strongest verdicts.</p>
       <div class="grid agree-row">${cards}</div>`;
   }
 
@@ -349,7 +363,7 @@
 
   // ------------------------------------------------------------------ company detail
   async function renderDetail(ticker) {
-    await Promise.all([loadBuffett(), loadLynch()]);
+    await Promise.all([loadBuffett(), loadLynch(), loadDruck()]);
     const c = state.details[ticker] || (state.details[ticker] = await fetchJSON("buffett/" + encodeURIComponent(ticker) + ".json"));
     if (!c) {
       app.innerHTML = `<div class="crumbs"><a href="#/">Leaderboard</a> / <a href="#/buffett">Warren Buffett</a> / ${esc(ticker)}</div>
@@ -395,7 +409,7 @@
     app.innerHTML = `<div class="crumbs"><a href="#/">Leaderboard</a> / <a href="#/buffett">Warren Buffett</a> / ${esc(c.ticker)}</div>
       <div class="head">
         <div><h1 class="co">${logo(c.ticker, true)}<span>${esc(c.name)} <span class="muted" style="font-weight:500">${esc(c.ticker)}</span></span></h1>
-          <div class="muted small">${esc(c.exchange)}${c.sector ? " · " + esc(c.sector) : ""} · ${c.years_of_data} years of SEC data · FY${c.latest_fiscal_year}${edgar ? ` · <a href="${esc(edgar)}" target="_blank" rel="noopener">${c.latest_10k_url ? "Latest 10-K (annual report)" : "10-K filings"}</a>` : ""}${ly ? ` · <a href="#/lynch/${encodeURIComponent(c.ticker)}">Lynch's view</a> ${lynchPill(ly.verdict)}` : ""}</div></div>
+          <div class="muted small">${esc(c.exchange)}${c.sector ? " · " + esc(c.sector) : ""} · ${c.years_of_data} years of SEC data · FY${c.latest_fiscal_year}${edgar ? ` · <a href="${esc(edgar)}" target="_blank" rel="noopener">${c.latest_10k_url ? "Latest 10-K (annual report)" : "10-K filings"}</a>` : ""}${ly ? ` · <a href="#/lynch/${encodeURIComponent(c.ticker)}">Lynch's view</a> ${lynchPill(ly.verdict)}` : ""}${druckOwns(c.ticker)}</div></div>
         <div style="text-align:right">${c.passed_knockouts ? verdictPill(c.verdict, "verdict") : `<span class="pill bad verdict">Knocked out</span>`}
           <div class="muted small" style="margin-top:6px">${price(c.price)} · ${money(c.market_cap)} market cap · ${fmtDate(c.price_as_of)}</div></div>
       </div>
@@ -556,7 +570,7 @@
   }
 
   async function renderLynchDetail(ticker) {
-    await Promise.all([loadLynch(), loadBuffett()]);
+    await Promise.all([loadLynch(), loadBuffett(), loadDruck()]);
     const c = state.lynchDetails[ticker] || (state.lynchDetails[ticker] = await fetchJSON("lynch/" + encodeURIComponent(ticker) + ".json"));
     const crumbs = `<div class="crumbs"><a href="#/">Leaderboard</a> / <a href="#/lynch">Peter Lynch</a> / ${esc(ticker)}</div>`;
     if (!c) {
@@ -601,7 +615,7 @@
     app.innerHTML = `${crumbs}
       <div class="head">
         <div><h1 class="co">${logo(c.ticker, true)}<span>${esc(c.name)} <span class="muted" style="font-weight:500">${esc(c.ticker)}</span></span></h1>
-          <div class="muted small">${esc(c.exchange)}${c.sector ? " · " + esc(c.sector) : ""} · ${c.years_of_data} years of SEC data · FY${c.latest_fiscal_year}${edgar ? ` · <a href="${esc(edgar)}" target="_blank" rel="noopener">${c.latest_10k_url ? "Latest 10-K (annual report)" : "10-K filings"}</a>` : ""}${buff ? ` · <a href="#/buffett/${encodeURIComponent(c.ticker)}">Buffett's view</a> ${buff.passed_knockouts ? verdictPill(buff.verdict) : '<span class="pill bad">Knocked out</span>'}` : ""}</div></div>
+          <div class="muted small">${esc(c.exchange)}${c.sector ? " · " + esc(c.sector) : ""} · ${c.years_of_data} years of SEC data · FY${c.latest_fiscal_year}${edgar ? ` · <a href="${esc(edgar)}" target="_blank" rel="noopener">${c.latest_10k_url ? "Latest 10-K (annual report)" : "10-K filings"}</a>` : ""}${buff ? ` · <a href="#/buffett/${encodeURIComponent(c.ticker)}">Buffett's view</a> ${buff.passed_knockouts ? verdictPill(buff.verdict) : '<span class="pill bad">Knocked out</span>'}` : ""}${druckOwns(c.ticker)}</div></div>
         <div style="text-align:right">${lynchPill(c.verdict, "verdict")}
           <div class="muted small" style="margin-top:6px">${price(c.price)} · ${money(c.market_cap)} market cap · ${fmtDate(c.price_as_of)}</div></div>
       </div>
@@ -729,7 +743,7 @@
   }
 
   async function renderYoungDetail(ticker) {
-    await Promise.all([loadYoung(), loadBuffett()]);
+    await Promise.all([loadYoung(), loadBuffett(), loadDruck()]);
     state.youngDetails = state.youngDetails || {};
     const c = state.youngDetails[ticker] || (state.youngDetails[ticker] = await fetchJSON("young_buffett/" + encodeURIComponent(ticker) + ".json"));
     const crumbs = `<div class="crumbs"><a href="#/">Leaderboard</a> / <a href="#/young-buffett">Young Buffett</a> / ${esc(ticker)}</div>`;
@@ -767,7 +781,7 @@
     app.innerHTML = `${crumbs}
       <div class="head">
         <div><h1 class="co">${logo(c.ticker, true)}<span>${esc(c.name)} <span class="muted" style="font-weight:500">${esc(c.ticker)}</span></span></h1>
-          <div class="muted small">${esc(c.exchange)}${c.sector ? " · " + esc(c.sector) : ""} · ${c.years_of_data} years of SEC data · FY${c.latest_fiscal_year}${edgar ? ` · <a href="${esc(edgar)}" target="_blank" rel="noopener">${c.latest_10k_url ? "Latest 10-K (annual report)" : "10-K filings"}</a>` : ""}${buff ? ` · <a href="#/buffett/${encodeURIComponent(c.ticker)}">Classic Buffett's view</a> ${buff.passed_knockouts ? verdictPill(buff.verdict) : '<span class="pill bad">Knocked out</span>'}` : ""}</div></div>
+          <div class="muted small">${esc(c.exchange)}${c.sector ? " · " + esc(c.sector) : ""} · ${c.years_of_data} years of SEC data · FY${c.latest_fiscal_year}${edgar ? ` · <a href="${esc(edgar)}" target="_blank" rel="noopener">${c.latest_10k_url ? "Latest 10-K (annual report)" : "10-K filings"}</a>` : ""}${buff ? ` · <a href="#/buffett/${encodeURIComponent(c.ticker)}">Classic Buffett's view</a> ${buff.passed_knockouts ? verdictPill(buff.verdict) : '<span class="pill bad">Knocked out</span>'}` : ""}${druckOwns(c.ticker)}</div></div>
         <div style="text-align:right">${youngPill(c.verdict, "verdict")}${c.net_net ? ' <span class="pill good verdict">Net-net</span>' : ""}
           <div class="muted small" style="margin-top:6px">${price(c.price)} · ${money(c.market_cap)} market cap · ${fmtDate(c.price_as_of)}</div></div>
       </div>
@@ -794,6 +808,306 @@
       </div>`;
   }
 
+  // ------------------------------------------------------------------ Stanley Druckenmiller (+ Soros flag)
+  const DR_TONE = { "Overweight": "good", "Trend only": "mid", "Early: wait for price": "mid", "Fragile rally": "mid",
+    "Neutral": "neutral", "Price disagrees": "neutral", "Underweight": "bad", "Avoid": "bad" };
+  const DR_MATRIX = {
+    "Tailwind|Uptrend": "Overweight", "Tailwind|Flat": "Early: wait for price", "Tailwind|Downtrend": "Price disagrees",
+    "Neutral|Uptrend": "Trend only", "Neutral|Flat": "Neutral", "Neutral|Downtrend": "Underweight",
+    "Headwind|Uptrend": "Fragile rally", "Headwind|Flat": "Underweight", "Headwind|Downtrend": "Avoid" };
+  const drPill = (v, cls = "") => `<span class="pill ${DR_TONE[v] || "neutral"} ${cls}">${esc(v || "–")}</span>`;
+  const sorosPill = (s) => (s ? `<span class="pill ${s.startsWith("Boom") ? "mid" : "bad"}" title="Soros reflexivity flag: price stretched far from its 3-year average">Soros: ${esc(s)}</span>` : "");
+  const signedPct = (x, d = 0) => (x == null ? "–" : (x >= 0 ? "+" : "") + (x * 100).toFixed(d) + "%");
+  const drName = (t) => (t === "BTC-USD" ? "BTC" : t);
+
+  async function loadDruck() {
+    if (state.druck === undefined) {
+      state.druck = (await fetchJSON("druckenmiller.json")) || null;
+      if (state.druck && state.druck.demo) {
+        const banner = document.getElementById("banner");
+        banner.hidden = false;
+        banner.textContent = "Demo data: made-up prices, macro readings and holdings to preview the page. Real results appear after the daily pipeline runs.";
+      }
+    }
+    return state.druck;
+  }
+  // Druckenmiller's 13F position in a stock, for the stock modules' detail pages.
+  function druckOwns(ticker) {
+    const o = state.druck && state.druck.owned && state.druck.owned[ticker];
+    if (!o) return "";
+    return ` · <a href="#/druckenmiller/holdings" title="From Duquesne Family Office's latest 13F filing">Druckenmiller owns it</a> <span class="pill good">${money(o.value)}${o.weight != null ? " · " + pct(o.weight, 1) + " of his US stocks" : ""}${o.change && o.change !== "Unchanged" ? " · " + esc(o.change) : ""}</span>`;
+  }
+
+  // Line chart: one series (2px line), optional dashed reference line labelled at its end,
+  // crosshair + tooltip on hover. Data: [[isoDate, value], ...].
+  function lineChart(data, opts = {}) {
+    if (!data || data.length < 2) return "";
+    const W = opts.width || 640, H = opts.height || 200, pad = opts.spark ? { l: 2, r: 2, t: 4, b: 4 } : { l: 48, r: 70, t: 12, b: 24 };
+    const vals = data.map((d) => d[1]).concat((opts.ref || []).map((d) => d[1]));
+    let lo = Math.min(...vals), hi = Math.max(...vals);
+    if (opts.zero) { lo = Math.min(lo, 0); hi = Math.max(hi, 0); }
+    if (hi === lo) { hi += 1; lo -= 1; }
+    const x = (i) => pad.l + (i / (data.length - 1)) * (W - pad.l - pad.r);
+    const y = (v) => pad.t + (1 - (v - lo) / (hi - lo)) * (H - pad.t - pad.b);
+    const path = (arr, idx) => arr.map((d, i) => (i ? "L" : "M") + x(idx ? idx(d, i) : i).toFixed(1) + " " + y(d[1]).toFixed(1)).join(" ");
+    const fmt = opts.fmt || ((v) => v.toFixed(2));
+    const id = "c" + Math.random().toString(36).slice(2, 8);
+    let axes = "";
+    if (!opts.spark) {
+      const ticks = [lo, (lo + hi) / 2, hi];
+      axes = ticks.map((t) => `<line x1="${pad.l}" x2="${W - pad.r}" y1="${y(t)}" y2="${y(t)}" stroke="#e3e7ec" stroke-width="1"/>
+        <text x="${pad.l - 6}" y="${y(t) + 4}" text-anchor="end" font-size="11" fill="#5b6878">${esc(fmt(t))}</text>`).join("")
+        + `<text x="${pad.l}" y="${H - 6}" font-size="11" fill="#5b6878">${esc(data[0][0].slice(0, 7))}</text>
+           <text x="${W - pad.r}" y="${H - 6}" font-size="11" fill="#5b6878" text-anchor="end">${esc(data[data.length - 1][0].slice(0, 7))}</text>`;
+    }
+    const zero = opts.zero && lo < 0 && hi > 0 ? `<line x1="${pad.l}" x2="${W - pad.r}" y1="${y(0)}" y2="${y(0)}" stroke="#9aa5b1" stroke-width="1"/>` : "";
+    let ref = "";
+    if (opts.ref && opts.ref.length > 1) {
+      const off = data.length - opts.ref.length;
+      ref = `<path d="${path(opts.ref, (d, i) => i + off)}" fill="none" stroke="#9aa5b1" stroke-width="1.5" stroke-dasharray="4 3"/>`
+        + (opts.spark ? "" : `<text x="${W - pad.r + 6}" y="${y(opts.ref[opts.ref.length - 1][1]) + 4}" font-size="11" fill="#5b6878">${esc(opts.refLabel || "")}</text>`);
+    }
+    const last = data[data.length - 1];
+    const endLabel = opts.spark ? "" : `<text x="${W - pad.r + 6}" y="${y(last[1]) + 4}" font-size="11" font-weight="600" fill="#16202c">${esc(fmt(last[1]))}</text>`;
+    const pts = encodeURIComponent(JSON.stringify(data.map((d, i) => [d[0], d[1], x(i), y(d[1])])));
+    return `<div class="chart${opts.spark ? " spark" : ""}" data-pts="${pts}" data-fmt="${esc(opts.fmtName || "")}" id="${id}">
+      <svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(opts.label || "chart")}">
+        ${axes}${zero}${ref}<path d="${path(data)}" fill="none" stroke="${opts.color || "#1f4e79"}" stroke-width="2" vector-effect="non-scaling-stroke" stroke-linejoin="round"/>
+        <circle cx="${x(data.length - 1)}" cy="${y(last[1])}" r="4" fill="${opts.color || "#1f4e79"}" stroke="#fff" stroke-width="2" vector-effect="non-scaling-stroke"/>${endLabel}
+        <line class="xh" x1="0" x2="0" y1="${pad.t}" y2="${H - pad.b}" stroke="#16202c" stroke-width="1" vector-effect="non-scaling-stroke" visibility="hidden"/>
+      </svg><div class="tip" hidden></div></div>`;
+  }
+  const CHART_FMT = { pct: (v) => (v * 100).toFixed(1) + "%", pct2: (v) => v.toFixed(2) + "%", money: (v) => "$" + v.toLocaleString(undefined, { maximumFractionDigits: 2 }),
+    liq: (v) => "$" + (v / 1000).toFixed(2) + "T", n: (v) => v.toFixed(1) };
+  function wireCharts() {
+    app.querySelectorAll(".chart").forEach((el) => {
+      const pts = JSON.parse(decodeURIComponent(el.dataset.pts));
+      const svg = el.querySelector("svg"), tip = el.querySelector(".tip"), xh = el.querySelector(".xh");
+      const fmt = CHART_FMT[el.dataset.fmt] || ((v) => v.toFixed(2));
+      el.addEventListener("mousemove", (e) => {
+        const r = svg.getBoundingClientRect();
+        const vb = svg.viewBox.baseVal;
+        const mx = ((e.clientX - r.left) / r.width) * vb.width;
+        let best = pts[0];
+        pts.forEach((p) => { if (Math.abs(p[2] - mx) < Math.abs(best[2] - mx)) best = p; });
+        xh.setAttribute("x1", best[2]); xh.setAttribute("x2", best[2]); xh.setAttribute("visibility", "visible");
+        tip.hidden = false;
+        tip.innerHTML = `<b>${esc(fmt(best[1]))}</b> <span>${esc(fmtDate(best[0]))}</span>`;
+        const px = (best[2] / vb.width) * r.width;
+        tip.style.left = Math.min(Math.max(px - 50, 0), r.width - 120) + "px";
+      });
+      el.addEventListener("mouseleave", () => { tip.hidden = true; xh.setAttribute("visibility", "hidden"); });
+    });
+  }
+  const SIGNAL_FMT = { L: "liq", F: "pct2", R: "pct2", Y: "pct2", C: "pct2", D: "n", I: "pct" };
+
+  function regimeCard(d) {
+    const g = d.regime || {};
+    const tone = g.label === "Risk-on" ? "good" : g.label === "Risk-off" ? "bad" : "mid";
+    return `<div class="card stat"><div class="label">Liquidity regime</div>
+      <div class="value">${g.score == null ? "–" : g.score.toFixed(0)} <span class="pill ${tone}" style="font-size:14px;vertical-align:middle">${esc(g.label || "–")}</span></div>
+      <div class="gauge dr" title="0 = every signal says risk-off, 100 = every signal says risk-on"><i style="left:calc(${g.score || 0}% - 1px)"></i></div>
+      <div class="sub">${esc(g.blurb || "")}</div></div>`;
+  }
+
+  async function renderDruck(toHoldings) {
+    const [d] = await Promise.all([loadDruck(), loadBuffett(), loadLynch()]);
+    const crumbs = `<div class="crumbs"><a href="#/">Leaderboard</a> / Stanley Druckenmiller</div>`;
+    if (!d) {
+      app.innerHTML = `${crumbs}<div class="card empty-state"><h2>No Druckenmiller data yet</h2>
+        <p class="muted">It appears after the next pipeline run (click "Run workflow" in GitHub Actions).</p></div>`;
+      return;
+    }
+    const inClass = (a) => !state.drClass || a.asset_class === state.drClass;
+    const cells = {};
+    d.assets.filter(inClass).forEach((a) => { const k = a.fit_grade + "|" + a.trend_grade; cells[k] = (cells[k] || 0) + 1; });
+    const TRENDS = ["Uptrend", "Flat", "Downtrend"], FITS = ["Tailwind", "Neutral", "Headwind"];
+    let matrix = `<div class="h"></div>` + TRENDS.map((t) => `<div class="h">Price: ${t.toLowerCase()}</div>`).join("");
+    FITS.forEach((f) => {
+      matrix += `<div class="h rh">Macro ${f.toLowerCase()}</div>`;
+      TRENDS.forEach((t) => {
+        const k = f + "|" + t, v = DR_MATRIX[k];
+        matrix += `<button class="cell ${LYNCH_CELL[DR_TONE[v]] || ""} ${state.drFilter === k ? "sel" : ""}" data-cell="${esc(k)}">
+          <div class="v">${esc(v)}</div><div class="n">${cells[k] || 0}</div></button>`;
+      });
+    });
+    const classes = [...new Set(d.assets.map((a) => a.asset_class))];
+    const classCounts = {};
+    d.assets.forEach((a) => { classCounts[a.asset_class] = (classCounts[a.asset_class] || 0) + 1; });
+    const chips = [`<button class="chip ${state.drClass ? "" : "sel"}" data-cls="">All <span>${d.assets.length}</span></button>`]
+      .concat(classes.map((c) => `<button class="chip ${state.drClass === c ? "sel" : ""}" data-cls="${esc(c)}">${esc(c)} <span>${classCounts[c]}</span></button>`)).join("");
+    const sig = (d.signals || []).map((s) => `<tr>
+        <td><b>${esc(s.label)}</b><div class="note">${esc(s.detail)}</div></td>
+        <td class="num">${esc(s.display)}<div class="muted small">${esc(s.change)}</div></td>
+        <td>${ratingPill(s.rating)}</td>
+        <td style="width:150px">${lineChart(s.history, { spark: true, width: 150, height: 40, fmtName: SIGNAL_FMT[s.key], label: s.label + " over 3 years", zero: s.key === "Y" })}</td>
+        <td class="rule">${esc(s.rule)}${s.as_of ? `<div>FRED ${esc(s.series || "")} · ${fmtDate(s.as_of)}</div>` : ""}</td></tr>`).join("");
+    const top = d.assets.filter((a) => a.verdict_rank === 1);
+    const flags = d.assets.filter((a) => a.soros);
+    const h = d.holdings;
+    const c = d.counts || {};
+
+    app.innerHTML = `${crumbs}
+      <h1 class="co">${avatar("druckenmiller", true)}<span>Stanley Druckenmiller <span class="muted" style="font-weight:500">+ Soros flag</span></span></h1>
+      <p class="lede">${esc(d.question)} Druckenmiller ran Soros's Quantum Fund and his own Duquesne fund for 30 years without a losing year, by reading where central-bank money was flowing and betting big when price confirmed it. This page scores the macro signals he watches, checks how each market (stocks, bonds, T-bills, gold, commodities, currencies, bitcoin) reacts to them, and asks whether the price trend agrees. <a href="https://github.com/JohnLKellyJr/investor-screener/blob/main/docs/modules/druckenmiller.md" target="_blank" rel="noopener">Read the rules</a>.</p>
+      <div class="grid stats">
+        ${regimeCard(d)}
+        <div class="card stat"><div class="label">Best bets</div><div class="value" style="font-size:22px">${top.filter((a) => a.best_bet).map((a) => esc(drName(a.ticker))).join(", ") || "None"}</div><div class="sub">${top.length ? `Top 5 of ${top.length} Overweight markets by score. He concentrates in his best few ideas.` : "Nothing has both the macro tailwind and the trend. Cash is a position too."}</div></div>
+        <div class="card stat"><div class="label">3-month T-bill yield</div><div class="value">${d.tbill && d.tbill.yield != null ? d.tbill.yield.toFixed(2) + "%" : "–"}</div><div class="sub">What cash pays while you wait · ${fmtDate(d.tbill && d.tbill.as_of)}</div></div>
+        <div class="card stat"><div class="label">Data updated</div><div class="value" style="font-size:20px">${fmtDate(d.generated_at)}</div><div class="sub">FRED, end-of-day prices, SEC 13F</div></div>
+      </div>
+      <div class="card section"><h2>The macro dashboard</h2>
+        <p class="note" style="margin:-6px 0 10px">Ratings are from the point of view of stocks and other risk assets: Ideal means a tailwind. Each market below weighs these signals its own way (a rising dollar is bad for gold but good for the dollar fund). Lines show the last 3 years.</p>
+        <div class="table-wrap"><table class="metrics"><thead><tr><th>Signal</th><th class="num">Now</th><th>Rating</th><th>3 years</th><th>Rule</th></tr></thead><tbody>${sig || '<tr><td colspan="5" class="muted">Macro data unavailable this run.</td></tr>'}</tbody></table></div>
+        ${(d.missing_series || []).length ? `<p class="note">Not available this run: ${d.missing_series.map(esc).join(", ")}.</p>` : ""}
+      </div>
+      <h2>Macro and price</h2>
+      <div class="chips">${chips}</div>
+      <div class="matrix">${matrix}</div>
+      <div class="card section">
+        <div class="toolbar">
+          ${state.drFilter ? `<button id="clear" class="pill neutral" style="border:0;cursor:pointer">${esc(DR_MATRIX[state.drFilter])} ✕</button>` : ""}
+          <span class="muted small" id="count"></span>
+        </div>
+        <div class="table-wrap"><table id="tbl"><thead><tr>
+          <th>#</th><th class="sortable" data-sort="ticker">Market</th><th class="sortable" data-sort="asset_class">Class</th><th>Verdict</th>
+          <th class="sortable num" data-sort="score" title="Macro fit 45%, trend 35%, strength vs the other markets 20%">Score</th>
+          <th class="sortable num" data-sort="fit">Macro fit</th>
+          <th class="sortable num" data-sort="r3">3 mo</th><th class="sortable num" data-sort="r6">6 mo</th><th class="sortable num" data-sort="r12">12 mo</th>
+          <th>Soros flag</th></tr></thead><tbody></tbody></table></div>
+        <p class="note">Macro fit runs from −1 (every signal hurts this market) to +1 (every signal helps); ±0.25 is the line for a tailwind or headwind. Price trend: above its 10-month average and rising over 3, 6 and 12 months (returns include dividends). T-bills don't trend, so their "trend" is whether they pay more than inflation. Within each verdict the highest score comes first.</p>
+      </div>
+      ${flags.length ? `<div class="card section"><h2>Soros flags: booms and busts</h2>
+        <p class="note" style="margin:-6px 0 10px">George Soros's reflexivity: rising prices pull in buyers, which pushes prices higher, until the story breaks. A flag means the price is stretched far from its 3-year average by its own history's standards. Booms can run further than seems sensible; Soros rode them and got out when the trend broke.</p>
+        <ul class="checks">${flags.map((a) => `<li><span class="mark ${a.soros.startsWith("Boom") ? "" : "fail"}">${a.soros.startsWith("Boom") ? "↑" : "↓"}</span><div><a href="#/druckenmiller/${encodeURIComponent(a.ticker)}"><b>${esc(drName(a.ticker))}</b> ${esc(a.name)}</a> ${sorosPill(a.soros)}</div></li>`).join("")}</ul></div>` : ""}
+      ${holdingsCard(h)}`;
+
+    app.querySelectorAll(".cell").forEach((b) => b.addEventListener("click", () => { state.drFilter = state.drFilter === b.dataset.cell ? null : b.dataset.cell; renderDruck(); }));
+    app.querySelectorAll(".chip").forEach((b) => b.addEventListener("click", () => { state.drClass = b.dataset.cls || null; renderDruck(); }));
+    const clear = document.getElementById("clear");
+    if (clear) clear.addEventListener("click", () => { state.drFilter = null; renderDruck(); });
+    app.querySelectorAll("th.sortable").forEach((th) => th.addEventListener("click", () => {
+      const key = th.dataset.sort, asc = key === "ticker" || key === "asset_class";
+      state.drSort = state.drSort && state.drSort.key === key ? { key, dir: -state.drSort.dir } : { key, dir: asc ? 1 : -1 };
+      fillDruck(d);
+    }));
+    fillDruck(d);
+    wireCharts();
+    if (toHoldings === true) { const el = document.getElementById("holdings"); if (el) el.scrollIntoView(); }
+  }
+
+  function holdingsCard(h) {
+    if (!h) return `<div class="card section" id="holdings"><h2>What he actually owns</h2><p class="muted small">Duquesne's 13F filing could not be read this run.</p></div>`;
+    const rows = h.positions.slice(0, state.drAllHoldings ? 500 : 20).map((p) => {
+      const link = p.ticker && !p.put_call ? stockLinks(p.ticker) : "";
+      return `<tr><td><b>${esc(p.ticker || "")}</b> <span class="${p.ticker ? "muted small" : ""}">${esc(p.issuer)}</span>${p.put_call ? ` <span class="pill ${p.put_call === "Put" ? "bad" : "good"}">${esc(p.put_call)} options</span>` : ""}${link}</td>
+        <td class="num">${money(p.value)}</td><td class="num">${p.weight == null ? "–" : pct(p.weight, 1)}</td>
+        <td class="small">${esc(p.change || "–")}</td></tr>`;
+    }).join("");
+    const sold = (h.sold || []).slice(0, 12).map((s) => esc(s.ticker || s.issuer) + (s.put_call ? " " + esc(s.put_call.toLowerCase()) + "s" : "")).join(", ");
+    return `<div class="card section" id="holdings"><h2>What he actually owns</h2>
+      <p class="note" style="margin:-6px 0 10px">Duquesne Family Office's 13F for the quarter ending ${fmtDate(h.period)} (filed ${fmtDate(h.filed)}; filings come up to 45 days after the quarter). ${h.positions.filter((p) => !p.put_call).length} US stock and ETF positions worth ${money(h.total_value)}. 13Fs leave out his bonds, currencies, futures and anything held abroad, which is where much of his macro betting happens. <a href="${esc(h.url)}" target="_blank" rel="noopener">The filing</a>.</p>
+      <div class="table-wrap"><table><thead><tr><th>Holding</th><th class="num">Value</th><th class="num">Weight</th><th>vs ${h.previous_period ? "previous quarter" : "–"}</th></tr></thead><tbody>${rows}</tbody></table></div>
+      ${h.positions.length > 20 && !state.drAllHoldings ? `<p class="note"><a href="#" id="allh">Show all ${h.positions.length}</a></p>` : ""}
+      ${sold ? `<p class="note">Sold out last quarter: ${sold}${h.sold.length > 12 ? "…" : ""}.</p>` : ""}</div>`;
+  }
+  // Links from a 13F holding to the stock modules' views of it.
+  function stockLinks(t) {
+    const out = [];
+    const b = state.buffett && state.buffett.companies.concat(state.buffett.knocked_out || []).find((x) => x.ticker === t);
+    if (b) out.push(`<a href="#/buffett/${encodeURIComponent(t)}">Buffett</a> ${b.passed_knockouts ? verdictPill(b.verdict) : '<span class="pill bad">Knocked out</span>'}`);
+    const l = state.lynch && state.lynch.companies.find((x) => x.ticker === t);
+    if (l) out.push(`<a href="#/lynch/${encodeURIComponent(t)}">Lynch</a> ${lynchPill(l.verdict)}`);
+    return out.length ? `<div class="small" style="margin-top:3px">${out.join(" · ")}</div>` : "";
+  }
+
+  function fillDruck(d) {
+    let rows = d.assets.filter((a) => !state.drClass || a.asset_class === state.drClass);
+    if (state.drFilter) rows = rows.filter((a) => a.fit_grade + "|" + a.trend_grade === state.drFilter);
+    if (state.drSort) {
+      const { key, dir } = state.drSort;
+      rows = rows.slice().sort((a, b) => {
+        const x = a[key], y = b[key];
+        if (x == null) return 1;
+        if (y == null) return -1;
+        return (x > y ? 1 : x < y ? -1 : 0) * dir;
+      });
+    }
+    document.getElementById("count").textContent = `${rows.length} of ${d.assets.length} markets`;
+    const tb = document.querySelector("#tbl tbody");
+    tb.innerHTML = rows.map((a, i) => `<tr class="link" data-t="${esc(a.ticker)}">
+      <td class="muted small">${i + 1}</td>
+      <td><div class="co">${logo(drName(a.ticker))}<div><b>${esc(drName(a.ticker))}</b> <span class="muted small">${esc(a.name)}</span></div></div></td>
+      <td class="small">${esc(a.asset_class)}</td>
+      <td>${drPill(a.verdict)}${a.best_bet ? ' <span class="pill good" title="One of the 5 highest-scoring Overweights: where he would concentrate">★ Best bet</span>' : ""}</td>
+      <td class="num">${a.score.toFixed(0)}<span class="bar"><i style="width:${Math.max(0, Math.min(100, a.score))}%"></i></span></td>
+      <td class="num">${a.fit == null ? "–" : (a.fit >= 0 ? "+" : "") + a.fit.toFixed(2)}</td>
+      <td class="num">${signedPct(a.r3)}</td><td class="num">${signedPct(a.r6)}</td><td class="num">${signedPct(a.r12)}</td>
+      <td>${sorosPill(a.soros)}</td></tr>`).join("") || `<tr><td colspan="10" class="muted">No markets match.</td></tr>`;
+    tb.querySelectorAll("tr.link").forEach((tr) => tr.addEventListener("click", () => { location.hash = "#/druckenmiller/" + encodeURIComponent(tr.dataset.t); }));
+    const all = document.getElementById("allh");
+    if (all) all.addEventListener("click", (e) => { e.preventDefault(); state.drAllHoldings = true; renderDruck(); });
+  }
+
+  async function renderDruckDetail(ticker) {
+    const d = await loadDruck();
+    state.drDetails = state.drDetails || {};
+    const a = state.drDetails[ticker] || (state.drDetails[ticker] = await fetchJSON("druckenmiller/" + encodeURIComponent(ticker) + ".json"));
+    const crumbs = `<div class="crumbs"><a href="#/">Leaderboard</a> / <a href="#/druckenmiller">Stanley Druckenmiller</a> / ${esc(drName(ticker))}</div>`;
+    if (!a) {
+      app.innerHTML = `${crumbs}<div class="card empty-state"><h2>${esc(ticker)} is not on today's Druckenmiller list</h2>
+        <p class="muted">The module covers a fixed list of markets (config/universe.yaml). ${d && (d.missing_assets || []).includes(ticker) ? "No price data was available for it today." : ""}</p></div>`;
+      return;
+    }
+    const t = a.trend || {}, s = a.soros;
+    const cash = a.asset_class === "T-bills (cash)";
+    const reasons = (a.reasons || []).map((r) => `<tr><td>${esc(r.signal)}</td><td class="small">${esc(r.state)}</td>
+      <td><span class="pill ${r.effect === "helps" ? "good" : r.effect === "hurts" ? "bad" : "neutral"}">${esc(r.effect)}</span></td>
+      <td class="num">${r.weight > 0 ? "" : "−"}${"●".repeat(Math.max(1, Math.round(Math.abs(r.weight))))}</td></tr>`).join("");
+    const hist = a.history || [];
+    const ma = hist.map((p, i) => (i >= 9 ? [p[0], hist.slice(i - 9, i + 1).reduce((x, q) => x + q[1], 0) / 10] : null)).filter(Boolean);
+    const trendLines = [
+      ["Above its 10-month average", t.above_ma10, `${price(t.price)} vs ${price(t.ma10)}`],
+      ["Up over 3 months", (t.r3 || 0) > 0, signedPct(t.r3, 1)],
+      ["Up over 6 months", (t.r6 || 0) > 0, signedPct(t.r6, 1)],
+      ["Up over 12 months", (t.r12 || 0) > 0, signedPct(t.r12, 1)],
+    ];
+    const trendList = cash
+      ? `<ul class="checks"><li><span class="mark ${t.real_yield >= 0.005 ? "pass" : t.real_yield < 0 ? "fail" : ""}">${t.real_yield >= 0.005 ? "✓" : t.real_yield < 0 ? "✕" : "–"}</span><div><b>T-bills pay more than inflation</b> <span class="muted small">${pct(t.tbill_yield, 2)} yield − inflation = ${signedPct(t.real_yield, 1)} real</span><div class="note" style="margin:0">Uptrend if 0.5%+ above inflation, downtrend if below it.</div></div></li></ul>`
+      : `<ul class="checks">${trendLines.map(([l, ok, v]) => `<li><span class="mark ${ok ? "pass" : "fail"}">${ok ? "✓" : "✕"}</span><div><b>${esc(l)}</b> <span class="muted small">${esc(v)}</span></div></li>`).join("")}</ul>
+         <p class="note">Uptrend: above the 10-month average with at least 3 of the 4 checks. Downtrend: 1 or none.</p>`;
+    app.innerHTML = `${crumbs}
+      <div class="head">
+        <div><h1 class="co">${logo(drName(a.ticker), true)}<span>${esc(a.name)} <span class="muted" style="font-weight:500">${esc(drName(a.ticker))}</span></span></h1>
+          <div class="muted small">${esc(a.asset_class)} · ${price(a.price)} · ${fmtDate(a.price_as_of)}${a.how_to_buy ? " · " + esc(a.how_to_buy) : ""}</div></div>
+        <div style="text-align:right">${drPill(a.verdict, "verdict")}${a.best_bet ? ' <span class="pill good verdict">★ Best bet</span>' : ""} ${s && s.stage ? sorosPill(s.stage) : ""}
+          <div class="muted small" style="margin-top:6px">Score ${a.score.toFixed(0)} / 100 · regime ${esc((a.regime || {}).label || "–")}</div></div>
+      </div>
+      <div class="warn" style="background:#f3f6fa;color:var(--ink);border-color:var(--line)">${esc(a.verdict_blurb)}</div>
+      ${s && s.text ? `<div class="warn">⚠ Soros flag: ${esc(s.text)}</div>` : ""}
+      <div class="grid stats">
+        <div class="card stat"><div class="label">Macro fit</div><div class="value">${a.fit == null ? "–" : (a.fit >= 0 ? "+" : "") + a.fit.toFixed(2)}</div><div class="sub">${esc(a.fit_grade)} · −1 to +1, ±0.25 is the line</div></div>
+        <div class="card stat"><div class="label">Price trend</div><div class="value" style="font-size:22px">${esc(t.grade)}</div><div class="sub">${cash ? "Real T-bill yield " + signedPct(t.real_yield, 1) : t.points + " of 4 trend checks"}</div></div>
+        <div class="card stat"><div class="label">12-month return</div><div class="value">${signedPct(t.r12, 1)}</div><div class="sub">3 mo ${signedPct(t.r3, 1)} · 6 mo ${signedPct(t.r6, 1)} · dividends included</div></div>
+        <div class="card stat"><div class="label">Strength vs other markets</div><div class="value">${pct(a.relative_strength, 0)}</div><div class="sub">Share of the list it beat on 3/6/12-month momentum</div></div>
+      </div>
+      <div class="card section"><h2>Price, last ${Math.round(hist.length / 12)} years</h2>
+        ${lineChart(hist, { ref: ma, refLabel: "10-mo avg", fmtName: "money", fmt: (v) => "$" + (v >= 1000 ? Math.round(v).toLocaleString() : v.toFixed(v >= 100 ? 0 : 2)), label: a.name + " monthly price", width: 900, height: 240 })}
+        <p class="note">Monthly closes with dividends reinvested (so older prices sit below the quoted prices of the time). Dashed line: 10-month average, Druckenmiller-style trend line.${s && s.deviation != null ? ` Now ${signedPct(s.deviation)} from its 3-year average (${s.percentile.toFixed(0)}th percentile of its own history).` : ""}</p>
+      </div>
+      <div class="grid two section">
+        <div class="card"><h2>What the macro signals mean for it</h2>
+          <table class="metrics"><thead><tr><th>Signal</th><th>Now</th><th>Effect</th><th class="num" title="How strongly this market reacts">Weight</th></tr></thead><tbody>${reasons || '<tr><td colspan="4" class="muted">No macro data.</td></tr>'}</tbody></table>
+          <p class="note">Weight: how strongly this kind of market reacts to the signal (− means it moves the other way).</p></div>
+        <div class="card"><h2>Is the price confirming?</h2>${trendList}</div>
+      </div>
+      <div class="grid two section">
+        <div class="card playbook"><h2>How Druckenmiller plays it</h2><p>${esc(a.playbook || "")}</p></div>
+        <div class="card"><h2>Before you act</h2><ul class="checks">${(a.manual_checklist || []).map((q) => `<li><span class="mark">?</span><div>${esc(q)}</div></li>`).join("")}</ul></div>
+      </div>`;
+    wireCharts();
+  }
+
   // ------------------------------------------------------------------ router
   async function route() {
     const r = (location.hash || "#/").slice(2);
@@ -806,6 +1120,9 @@
     if (parts[0] === "lynch") return renderLynch();
     if (parts[0] === "young-buffett" && parts[1]) return renderYoungDetail(decodeURIComponent(parts[1]).toUpperCase());
     if (parts[0] === "young-buffett") return renderYoung();
+    if (parts[0] === "druckenmiller" && parts[1] === "holdings") return renderDruck(true);
+    if (parts[0] === "druckenmiller" && parts[1]) return renderDruckDetail(decodeURIComponent(parts[1].split("#")[0]).toUpperCase());
+    if (parts[0] === "druckenmiller") return renderDruck();
     return renderLeaderboard();
   }
   window.addEventListener("hashchange", route);
