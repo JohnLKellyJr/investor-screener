@@ -82,7 +82,7 @@ def quick_profit_check(rows, kind=None) -> bool:
     ni = [r.get("net_income") for r in rows[-10:]]
     if len(ni) < 7:
         return False
-    if buffett.insurer_paper_loss_ok(kind, ni):
+    if buffett.paper_loss_reason(kind, rows):
         return True
     last5 = ni[-5:]
     return all(x is not None and x > 0 for x in last5)

@@ -277,6 +277,24 @@ def insurer_paper_loss_ok(kind, ni) -> bool:
     return len(vals) >= 7 and sum(1 for x in vals if x <= 0) <= 1
 
 
+def paper_loss_reason(kind, rows) -> str | None:
+    """Why a single loss year in the last ten can be forgiven, or None.
+
+    - insurers: paper losses on stock holdings count as net income (see above);
+    - anyone: the business itself made an operating profit that year, so the loss came from
+      below the operating line, such as an investment write-down (Amazon's Rivian stake in 2022).
+    """
+    ten = rows[-10:]
+    ni = [r.get("net_income") for r in ten]
+    if insurer_paper_loss_ok(kind, ni):
+        return "insurer"
+    vals = [x for x in ni if x is not None]
+    losses = [r for r in ten if r.get("net_income") is not None and r["net_income"] <= 0]
+    if len(vals) >= 7 and len(losses) == 1 and (losses[0].get("operating_income") or 0) > 0:
+        return "operating"
+    return None
+
+
 def evaluate(inp: Inputs) -> dict:
     rows = inp.rows[-11:]
     ten = rows[-10:]
@@ -297,12 +315,14 @@ def evaluate(inp: Inputs) -> dict:
 
     positives = sum(1 for x in ni if x is not None and x > 0)
     last5 = ni[-5:]
-    paper_loss = insurer_paper_loss_ok(inp.kind, ni)
+    paper_reason = paper_loss_reason(inp.kind, rows)
+    paper_loss = paper_reason is not None
     profit_ok = n_years >= 7 and positives >= n_years - 1 and (all(x is not None and x > 0 for x in last5) or paper_loss)
     ko("profitable", "Profitable history", profit_ok,
        f"Profitable in {positives} of {n_years} years" + ("" if all(x is not None and x > 0 for x in last5) else "; loss in the last 5 years"),
        "Net income positive in ≥9 of the last 10 years, no loss in the last 5 "
-       "(insurers may have one loss year, since stock-market swings in their portfolios now count as profit or loss)")
+       "(one loss year is allowed if the business still made an operating profit that year, or for insurers, "
+       "whose stock-market swings now count as profit or loss)")
 
     if inp.kind == "bank":
         med_roe = median(roe)
@@ -382,10 +402,12 @@ def evaluate(inp: Inputs) -> dict:
 
     # ---------------- Layer 3: price ----------------
     price = valuation_financial(inp, ten, roe, market_cap) if financial else valuation(inp, rows, ten, market_cap)
-    if recent_drop and price.get("rating") == "Amazing price":
-        # Buffett wants earnings he can predict; a sharp recent drop is not an amazing price yet.
+    trend = next((m for m in metrics if m["key"] == "recent_trend"), None)
+    if trend and trend["value"] is not None and trend["value"] < -0.05 and price.get("rating") == "Amazing price":
+        # Buffett wants earnings he can predict; falling recent earnings are not an amazing price yet.
         price["rating"] = "Fair price"
-        price["notes"].append("Capped at Fair price because recent earnings are falling sharply.")
+        price["notes"].append(f"Capped at Fair price: last-12-months net income is {pct(trend['value'])} against "
+                              "the last annual report, and Amazing needs steady or rising recent earnings.")
 
     verdict, rank = (None, 99)
     if passed and price.get("rating"):
@@ -393,9 +415,15 @@ def evaluate(inp: Inputs) -> dict:
 
     warnings = []
     if paper_loss and not all(x is not None and x > 0 for x in last5):
-        warnings.append("One loss year allowed: insurers must count paper gains and losses on their stock "
-                        "holdings as profit, so a falling market can show a loss (Berkshire in 2022). "
-                        "Check operating earnings in the 10-K.")
+        if paper_reason == "insurer":
+            warnings.append("One loss year allowed: insurers must count paper gains and losses on their stock "
+                            "holdings as profit, so a falling market can show a loss (Berkshire in 2022). "
+                            "Check operating earnings in the 10-K.")
+        else:
+            loss = next(r for r in ten if r.get("net_income") is not None and r["net_income"] <= 0)
+            warnings.append(f"One loss year allowed: fiscal {loss['fy']} showed a net loss of {money(loss['net_income'])}, "
+                            f"but the business made an operating profit of {money(loss['operating_income'])}, so the loss "
+                            "came from below the operating line (often an investment write-down). Check the 10-K.")
     if recent_drop:
         warnings.append(recent_drop)
     label, series = ("ROE", roe) if financial else ("ROIC", roic)
