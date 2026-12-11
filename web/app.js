@@ -86,6 +86,7 @@
     return s + "$" + a.toLocaleString();
   };
   const price = (x) => (x == null ? "–" : "$" + x.toFixed(2));
+  const brief = (html) => html.replace(/ candidate</g, "<");
   const ratingPill = (r) => `<span class="pill ${r === "n/a" || !r ? "na" : esc(r)}">${esc(r || "n/a")}</span>`;
   const verdictPill = (v, cls = "") => (v ? `<span class="pill ${VERDICT_PILL[v] || "neutral"} ${cls}">${esc(v)}</span>` : `<span class="pill neutral ${cls}">Not priced</span>`);
   const fmtDate = (iso) => (iso ? new Date(iso).toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" }) : "–");
@@ -163,6 +164,7 @@
   // ------------------------------------------------------------------ leaderboard
   async function renderLeaderboard() {
     const [d, ly, yb, dr] = await Promise.all([loadBuffett(), loadLynch(), loadYoung(), loadDruck()]);
+    const agree = consensus(d, ly, dr, yb);
     if (!d && !ly && !dr) return emptyState();
     const cols = MODULES.map((m) => {
       const head = `<header class="inv">${avatar(m.key)}<div><a href="#/${m.href || m.key}">${esc(m.name)}</a><div class="style">${esc(m.style)}</div></div></header>`;
@@ -172,7 +174,7 @@
         const items = top.map((t, i) => {
           const c = byTicker[t];
           return `<li><a href="#/buffett/${encodeURIComponent(t)}"><span class="rank">${i + 1}</span>
-            ${logo(t)}<span><span class="tk">${esc(t)}</span> ${verdictPill(c.verdict)}<span class="nm">${esc(c.name)}</span></span></a></li>`;
+            ${logo(t)}<span><span class="tk">${esc(t)}</span> ${brief(verdictPill(c.verdict))}<span class="nm">${esc(c.name)}</span></span></a></li>`;
         }).join("");
         return `<section class="card col">${head}
           <ol>${items || `<li class="empty muted small" style="padding:16px">No wonderful companies passed today.</li>`}</ol></section>`;
@@ -187,7 +189,7 @@
       if (m.key === "lynch" && ly) {
         const top = ly.companies.filter((c) => c.verdict_rank <= 2 && !c.too_cheap && visible(c)).slice(0, 10);
         const items = top.map((c, i) => `<li><a href="#/lynch/${encodeURIComponent(c.ticker)}"><span class="rank">${i + 1}</span>
-            ${logo(c.ticker)}<span><span class="tk">${esc(c.ticker)}</span> ${lynchPill(c.verdict)}<span class="nm">${esc(c.category)} · PEG ${pegText(c)}</span></span></a></li>`).join("");
+            ${logo(c.ticker)}<span><span class="tk">${esc(c.ticker)}</span> ${brief(lynchPill(c.verdict))}<span class="nm">${esc(c.category)} · PEG ${pegText(c)}</span></span></a></li>`).join("");
         return `<section class="card col">${head}
           <ol>${items || `<li class="empty muted small" style="padding:16px">No strong stories at a reasonable price today.</li>`}</ol></section>`;
       }
@@ -205,16 +207,17 @@
     }).join("");
     app.innerHTML = `<h1>Leaderboard</h1>
       <p class="lede">Each column is one investor's rules applied to US stocks over $300M ($50M for Young Buffett), or for Druckenmiller, to whole markets: stocks, bonds, T-bills, gold, currencies and bitcoin. Columns are never blended. Click a column or ticker for the reasoning.</p>
-      ${d ? marketCards(d) : ""}
-      ${consensus(d, ly, dr)}
-      <div class="grid board">${cols}</div>
+      <div class="lb-layout${agree ? "" : " solo"}">
+        <div class="lb-main">${d ? marketCards(d) : ""}<div class="grid board">${cols}</div></div>
+        ${agree}
+      </div>
       <p class="note">Buffett column: Wonderful companies (quality score 80+) that passed every knockout, best price first. Young Buffett column: net-nets, Graham bargains, then cheap stocks with one trap flag (shown), from US stocks over $50M. Lynch column: strong stories (score 80+) that are undervalued or fairly priced, best story first; P/Es under 6 are left out until you check why they are so cheap. Druckenmiller column: markets (ETFs, gold, T-bills, bitcoin) with a macro tailwind and a rising price, then those with a rising price alone.${state.hidden.size ? ` Hiding ${state.hidden.size} sector(s); change this on a module page.` : ""}</p>
 `;
   }
 
   // Where the investors agree: stocks that one investor rates a buy and at least one other rates
   // a buy or highly. Each investor's own verdict is shown; nothing is blended into one score.
-  function consensus(d, ly, dr) {
+  function consensus(d, ly, dr, yb) {
     if (!d || !ly) return "";
     const views = {};
     const add = (t, row, key, level, href, pill) => {
@@ -222,11 +225,15 @@
     };
     d.companies.forEach((c) => {
       const level = c.verdict_rank <= 2 ? 2 : c.verdict_rank === 3 ? 1 : 0;
-      if (level) add(c.ticker, c, "buffett", level, "#/buffett/" + encodeURIComponent(c.ticker), verdictPill(c.verdict));
+      if (level) add(c.ticker, c, "buffett", level, "#/buffett/" + encodeURIComponent(c.ticker), brief(verdictPill(c.verdict)));
     });
     ly.companies.forEach((c) => {
       const level = c.too_cheap ? 0 : c.verdict_rank <= 2 ? 2 : c.verdict_rank <= 4 ? 1 : 0;
-      if (level) add(c.ticker, c, "lynch", level, "#/lynch/" + encodeURIComponent(c.ticker), lynchPill(c.verdict));
+      if (level) add(c.ticker, c, "lynch", level, "#/lynch/" + encodeURIComponent(c.ticker), brief(lynchPill(c.verdict)));
+    });
+    ((yb && yb.companies) || []).forEach((c) => {
+      const level = c.verdict_rank <= 2 ? 2 : c.verdict_rank === 3 ? 1 : 0;
+      if (level) add(c.ticker, c, "young", level, "#/young-buffett/" + encodeURIComponent(c.ticker), youngPill(c.verdict));
     });
     // Druckenmiller rates markets, not stocks; his actual 13F holdings count as a supporting view.
     Object.entries((dr && dr.owned) || {}).forEach(([t, o]) => {
@@ -240,14 +247,21 @@
         || a.list.reduce((s, x) => s + x.rank, 0) - b.list.reduce((s, x) => s + x.rank, 0)
         || a.ticker.localeCompare(b.ticker))
       .slice(0, 5);
-    if (!top.length) return "";
-    const cards = top.map((v) => `<div class="card agree">
-        <div class="co">${logo(v.ticker)}<div><b>${esc(v.ticker)}</b><div class="muted small nm">${esc(v.name)}</div></div></div>
-        <ul>${v.list.map((x) => `<li><a href="${x.href}">${avatar(x.key)}<span>${x.pill}</span></a></li>`).join("")}</ul>
-      </div>`).join("");
-    return `<h2>Where the investors agree</h2>
-      <p class="note" style="margin:-6px 0 12px">Stocks one investor rates a buy and another rates a buy or highly (Buffett: Watchlist; Lynch: Watchlist or Cheap, check the story; Druckenmiller: he owns it, per his latest 13F). Each investor's own verdict is shown; nothing is averaged. Stocks rated a buy by more investors come first, then the strongest verdicts.</p>
-      <div class="grid agree-row">${cards}</div>`;
+    const rows = top.map((v, i) => {
+      const buys = v.list.filter((x) => x.level === 2).length;
+      return `<li>
+        <div class="agree-head"><span class="agree-rank">${i + 1}</span>${logo(v.ticker)}
+          <div class="agree-name"><b>${esc(v.ticker)}</b><span class="muted small">${esc(v.name)}</span></div>
+          <span class="agree-count" title="${buys} rate it a buy, ${v.list.length} rate it highly">${v.list.length}/${MODULES.filter((m) => m.live).length}</span></div>
+        <div class="agree-views">${v.list.map((x) => `<a href="${x.href}" title="${esc((MODULES.find((m) => m.key === x.key) || {}).name || "")}">${avatar(x.key)}${x.pill}</a>`).join("")}</div>
+      </li>`;
+    }).join("");
+    return `<aside class="agree-panel" aria-label="Where the investors agree">
+        <header><span class="agree-badge">★ Consensus</span><h2>Where the investors agree</h2>
+          <p>Top ${top.length} stocks that one investor rates a buy and another rates a buy or highly.</p></header>
+        <ol>${rows}</ol>
+        <p class="agree-foot">Each investor's own verdict is shown; nothing is averaged. "Highly" means Buffett's Watchlist, Lynch's Watchlist or "Cheap, check the story", Young Buffett's "Cheap, check the traps", or Druckenmiller owning it (latest 13F). The number is how many investors rate it well.</p>
+      </aside>`;
   }
 
   // ------------------------------------------------------------------ Buffett module view
