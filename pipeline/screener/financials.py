@@ -232,3 +232,48 @@ def latest_shares_outstanding(facts: dict) -> tuple[float, str] | None:
     newest_filed = max(f.get("filed", "") for f in latest)
     vals = [f["val"] for f in latest if f.get("filed", "") == newest_filed]
     return float(sum(vals)), newest_filed
+
+
+QUARTERLY_FORMS = ("10-Q", "10-Q/A")
+TTM_FIELDS = ("net_income", "dna", "capex", "sbc", "operating_cash_flow")
+
+
+def _ytd_facts(facts: dict, field: str) -> list[tuple[date, date, float, str]]:
+    """(start, end, value, filed) for 10-Q duration facts of one field, first tag that has any."""
+    tax, tags, unit, kind = FIELDS[field]
+    for tag in tags:
+        out = []
+        for f in _facts_for(facts, tax, tag, unit):
+            if f.get("form") in QUARTERLY_FORMS and "start" in f and "end" in f and f.get("val") is not None:
+                out.append((_d(f["start"]), _d(f["end"]), float(f["val"]), f.get("filed", "")))
+        if out:
+            return out
+    return []
+
+
+def trailing_twelve_months(facts: dict, rows: list[dict]) -> dict | None:
+    """Last-12-months figures from the latest 10-Q: last annual + this year-to-date − last
+    year's same year-to-date. None when no 10-Q has been filed since the last 10-K."""
+    if not rows:
+        return None
+    last = rows[-1]
+    fy_end = _d(last["fy_end"])
+    out: dict = {}
+    for field in TTM_FIELDS:
+        annual = last.get(field)
+        facts_q = _ytd_facts(facts, field)
+        # Year-to-date of the current fiscal year: starts just after the last fiscal year end.
+        cur = [f for f in facts_q if abs((f[0] - fy_end).days) <= 10 and f[1] > fy_end]
+        if annual is None or not cur:
+            continue
+        start, end, val, _ = max(cur, key=lambda f: (f[1], f[3]))
+        days = (end - start).days
+        prev = [f for f in facts_q if abs((f[1] - (end - timedelta(days=364))).days) <= 10
+                and abs((f[1] - f[0]).days - days) <= 10]
+        if not prev:
+            continue
+        prev_val = max(prev, key=lambda f: f[3])[2]
+        out[field] = annual + val - prev_val
+        out.setdefault("end", end.isoformat())
+        out.setdefault("months", round(days / 30.4))
+    return out if "net_income" in out else None

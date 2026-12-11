@@ -233,6 +233,38 @@ class Inputs:
     overrides: dict | None = None
     exchange: str = ""
     sector: str = ""
+    ttm: dict | None = None        # last-12-months figures from the latest 10-Q
+
+
+def ttm_owner_earnings(inp, last):
+    """Owner earnings over the last 12 months, filling missing parts from the last annual report."""
+    if not inp.ttm:
+        return None
+    r = {k: inp.ttm.get(k, last.get(k)) for k in ("net_income", "dna", "capex", "sbc")}
+    return owner_earnings(r)
+
+
+def recent_trend_metric(inp, last):
+    """Last 12 months' net income against the last annual report (part of the quality score)."""
+    change = None
+    if inp.ttm and last.get("net_income") and last["net_income"] > 0:
+        change = inp.ttm["net_income"] / last["net_income"] - 1
+    note = None if inp.ttm else "No 10-Q since the last annual report"
+    return metric("recent_trend", "Recent earnings (last 12 months vs last annual)", "Consistency & growth",
+                  change, band(change, -0.05, -0.20), pct(change),
+                  "Ideal: down less than 5% · OK: down 5–20% · Poor: down more than 20%", note)
+
+
+def recent_earnings_warning(inp, last):
+    """Warn when the last 12 months' net income is well below the last annual report's."""
+    if not inp.ttm or last.get("net_income") is None or last["net_income"] <= 0:
+        return None
+    ttm_ni, annual = inp.ttm["net_income"], last["net_income"]
+    if ttm_ni >= 0.8 * annual:
+        return None
+    change = ttm_ni / annual - 1
+    return (f"Recent earnings falling: net income over the 12 months to {inp.ttm['end']} was {money(ttm_ni)}, "
+            f"{pct(change)} against fiscal {last['fy']} ({money(annual)}). The price is judged on the lower figure.")
 
 
 def insurer_paper_loss_ok(kind, ni) -> bool:
@@ -329,6 +361,8 @@ def evaluate(inp: Inputs) -> dict:
 
     # ---------------- Layer 2: quality ----------------
     metrics = quality_metrics_financial(inp, rows, ten, roe, market_cap) if financial else quality_metrics(inp, rows, ten, roic, market_cap)
+    metrics.append(recent_trend_metric(inp, ten[-1] if ten else {}))
+    recent_drop = recent_earnings_warning(inp, ten[-1] if ten else {})
     quality_score = score(metrics)
     if 7 <= n_years < 10:
         quality_score = max(0.0, quality_score - SHORT_HISTORY_PENALTY * (10 - n_years))
@@ -348,6 +382,10 @@ def evaluate(inp: Inputs) -> dict:
 
     # ---------------- Layer 3: price ----------------
     price = valuation_financial(inp, ten, roe, market_cap) if financial else valuation(inp, rows, ten, market_cap)
+    if recent_drop and price.get("rating") == "Amazing price":
+        # Buffett wants earnings he can predict; a sharp recent drop is not an amazing price yet.
+        price["rating"] = "Fair price"
+        price["notes"].append("Capped at Fair price because recent earnings are falling sharply.")
 
     verdict, rank = (None, 99)
     if passed and price.get("rating"):
@@ -358,6 +396,8 @@ def evaluate(inp: Inputs) -> dict:
         warnings.append("One loss year allowed: insurers must count paper gains and losses on their stock "
                         "holdings as profit, so a falling market can show a loss (Berkshire in 2022). "
                         "Check operating earnings in the 10-K.")
+    if recent_drop:
+        warnings.append(recent_drop)
     label, series = ("ROE", roe) if financial else ("ROIC", roic)
     med_r, recent_r, falling = return_trend(series)
     if falling:
@@ -389,6 +429,8 @@ def evaluate(inp: Inputs) -> dict:
         "manual_checklist": manual,
         "notes": notes,
         "warnings": warnings,
+        "ttm": inp.ttm,
+        "recent_earnings_falling": bool(recent_drop),
         "history": history_table(ten, roic, roe),
     }
 
@@ -688,6 +730,10 @@ def valuation(inp, rows, ten, market_cap):
     last = ten[-1]
     oes = _clean([owner_earnings(r) for r in ten[-3:]])
     oe = sum(oes) / len(oes) if oes else None
+    oe_label = "3-year average"
+    oe_ttm = ttm_owner_earnings(inp, last)
+    if oe_ttm is not None and (oe is None or oe_ttm < oe):
+        oe, oe_label = oe_ttm, f"last 12 months to {inp.ttm['end']}, lower than the 3-year average"
     net_debt = (last.get("total_debt") or 0) - (last.get("cash") or 0) - (last.get("short_investments") or 0)
     ev = market_cap + net_debt
     oey = oe / ev if (oe is not None and ev > 0) else None
@@ -706,7 +752,7 @@ def valuation(inp, rows, ten, market_cap):
     if oe is not None:
         v1 = oe / (t + 0.02) - net_debt
         methods.append({"key": "oe_yield", "label": "Owner-earnings yield", "value": v1,
-                        "detail": f"Owner earnings {money(oe)} (3-year average) priced to yield {pct(t + 0.02)} (Treasury + 2%), less net debt {money(net_debt)}"})
+                        "detail": f"Owner earnings {money(oe)} ({oe_label}) priced to yield {pct(t + 0.02)} (Treasury + 2%), less net debt {money(net_debt)}"})
     # 2. two-stage DCF on owner earnings
     if oe is not None and oe > 0:
         v2 = dcf_value(oe, g) - net_debt
@@ -714,6 +760,8 @@ def valuation(inp, rows, ten, market_cap):
                         "detail": f"{pct(g)} growth for 10 years, then 3%, discounted at 10%; less net debt"})
     # 3. Buffettology
     eps_now = last.get("eps_diluted")
+    if eps_now and inp.ttm and last.get("net_income") and last["net_income"] > 0 and inp.ttm["net_income"] < last["net_income"]:
+        eps_now = eps_now * max(inp.ttm["net_income"], 0) / last["net_income"]  # last 12 months, same share count
     roe_now = median(roe_by_year(rows)[-3:])
     payout = None
     if last.get("dividends") is not None and last.get("net_income") and last["net_income"] > 0:
@@ -756,7 +804,10 @@ def valuation_financial(inp, ten, roe, market_cap):
     multiple = max((r_used - TERMINAL_GROWTH) / (DISCOUNT_RATE - TERMINAL_GROWTH), 0.0)
     intrinsic = book * multiple
     ni3 = _clean(_vals(ten[-3:], "net_income"))
-    ey = (sum(ni3) / len(ni3)) / market_cap if ni3 else None
+    ni_used = (sum(ni3) / len(ni3)) if ni3 else None
+    if inp.ttm and ni_used is not None:
+        ni_used = min(ni_used, inp.ttm["net_income"])
+    ey = ni_used / market_cap if ni_used is not None else None
     methods = [{"key": "justified_pb", "label": f"Price to {label}", "value": intrinsic,
                 "detail": f"{label.capitalize()} {money(book)} × {multiple:.2f} justified multiple "
                           f"(ROE {pct(r_used)} − 3% growth) ÷ (10% − 3%); trades at {market_cap / book:.2f}× {label}" if book > 0 else "Book value not positive"}]

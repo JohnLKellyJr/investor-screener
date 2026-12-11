@@ -417,3 +417,50 @@ def test_roa_by_year():
     from screener.buffett import roa_by_year
     rows = [{"net_income": 10, "total_assets": 1000}, {"net_income": 12, "total_assets": 1000}]
     assert roa_by_year(rows) == [0.01, 0.012]
+
+
+def _ttm_facts(ni_ytd_cur, ni_ytd_prev):
+    q = lambda s, e, v, filed: {"start": s, "end": e, "val": v, "form": "10-Q", "filed": filed}
+    return {"facts": {"us-gaap": {"NetIncomeLoss": {"units": {"USD": [
+        {"start": "2025-01-01", "end": "2025-12-31", "val": 1000, "form": "10-K", "filed": "2026-02-20"},
+        q("2025-01-01", "2025-09-30", ni_ytd_prev, "2025-10-25"),
+        q("2026-01-01", "2026-06-30", 999, "2026-07-25"),          # older YTD, ignored
+        q("2026-01-01", "2026-09-30", ni_ytd_cur, "2026-10-25"),
+        q("2025-01-01", "2025-09-30", ni_ytd_prev, "2026-10-25"),  # comparative in the new 10-Q
+        q("2026-07-01", "2026-09-30", 100, "2026-10-25"),          # quarter-only, ignored
+    ]}}}}}
+
+
+def test_trailing_twelve_months_from_10q():
+    from screener.financials import trailing_twelve_months
+    rows = [{"fy_end": "2025-12-31", "fy": 2025, "net_income": 1000.0, "dna": 50.0}]
+    ttm = trailing_twelve_months(_ttm_facts(400.0, 750.0), rows)
+    assert ttm["net_income"] == 1000 + 400 - 750 and ttm["end"] == "2026-09-30" and ttm["months"] == 9
+    assert trailing_twelve_months({"facts": {}}, rows) is None
+
+
+def test_recent_earnings_warning_and_lower_owner_earnings():
+    from types import SimpleNamespace
+    from screener.buffett import recent_earnings_warning, ttm_owner_earnings
+    last = {"fy": 2025, "net_income": 1000.0, "dna": 50.0, "capex": 40.0, "sbc": 10.0}
+    inp = SimpleNamespace(ttm={"net_income": 650.0, "end": "2026-09-30"})
+    w = recent_earnings_warning(inp, last)
+    assert w and w.startswith("Recent earnings falling") and "-35.0%" in w
+    assert ttm_owner_earnings(inp, last) == 650 + 50 - 40 - 10
+    assert recent_earnings_warning(SimpleNamespace(ttm={"net_income": 900.0, "end": "x"}), last) is None
+    assert recent_earnings_warning(SimpleNamespace(ttm=None), last) is None
+
+
+def test_evaluate_uses_lower_recent_earnings():
+    rows = annual_table(facts_from(company(start_year=2014, years=12)))
+    last = rows[-1]
+    mcap_price = 10.0
+    base = buffett.evaluate(inputs(rows, price=mcap_price))
+    inp = inputs(rows, price=mcap_price)
+    inp.ttm = {"net_income": last["net_income"] * 0.5, "end": "2026-09-30", "months": 9}
+    slumped = buffett.evaluate(inp)
+    assert slumped["recent_earnings_falling"] and not base["recent_earnings_falling"]
+    assert any(w.startswith("Recent earnings falling") for w in slumped["warnings"])
+    assert slumped["valuation"]["owner_earnings_yield"] < base["valuation"]["owner_earnings_yield"]
+    assert slumped["quality_score"] < base["quality_score"]
+    assert slumped["valuation"]["rating"] != "Amazing price"

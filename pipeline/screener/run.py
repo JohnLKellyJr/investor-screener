@@ -19,7 +19,7 @@ from pathlib import Path
 import yaml
 
 from . import buffett
-from .financials import annual_table, apply_splits, latest_shares_outstanding
+from .financials import annual_table, apply_splits, latest_shares_outstanding, trailing_twelve_months
 from .http import Fetcher
 from .macro import FRED_HOSTS, Macro
 from .prices import PRICE_HOSTS, PRICE_RETRIES, PRICE_TIMEOUTS, Prices
@@ -30,7 +30,7 @@ log = logging.getLogger("screener")
 
 ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_TREASURY = 0.045
-TABLE_VERSION = 4
+TABLE_VERSION = 5
 
 
 def load_yaml(path: Path) -> dict:
@@ -40,23 +40,30 @@ def load_yaml(path: Path) -> dict:
 
 
 def cached_table(cache_dir: Path, sec: SEC, cik: int, latest_10k: str | None):
-    """Extracted annual tables are cached and only rebuilt when the company files a new 10-K."""
+    """Extracted annual tables (plus last-12-months figures) are cached and only rebuilt when
+    the company files a new 10-K or 10-Q. latest_10k is the key: both filing dates joined."""
     path = cache_dir / "tables" / f"{cik}.json"
     if path.exists():
         try:
             cached = json.loads(path.read_text())
             if cached.get("latest_10k_filed") == latest_10k and cached.get("version") == TABLE_VERSION:
-                return cached["rows"], cached.get("shares_outstanding")
+                return cached["rows"], cached.get("shares_outstanding"), cached.get("ttm")
         except (OSError, ValueError, KeyError):
             pass
     facts = sec.company_facts(cik)
     if not facts:
-        return None, None
+        return None, None, None
     rows = annual_table(facts)
     shares = latest_shares_outstanding(facts)
+    ttm = trailing_twelve_months(facts, rows)
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps({"version": TABLE_VERSION, "latest_10k_filed": latest_10k, "rows": rows, "shares_outstanding": shares}))
-    return rows, shares
+    path.write_text(json.dumps({"version": TABLE_VERSION, "latest_10k_filed": latest_10k, "rows": rows,
+                                "shares_outstanding": shares, "ttm": ttm}))
+    return rows, shares, ttm
+
+
+def filing_key(prof) -> str:
+    return f"{prof.latest_10k_filed}|{prof.latest_10q_filed}"
 
 
 def merge_predecessor(old_rows, new_rows):
@@ -133,6 +140,7 @@ def summary_row(res: dict) -> dict:
         "value_range": v.get("value_range"),
         "returns_declining": any(w.startswith("Returns declining") for w in res.get("warnings", [])),
         "share_count_changed": any(w.startswith("Share count changed") for w in res.get("warnings", [])),
+        "recent_earnings_falling": bool(res.get("recent_earnings_falling")),
         "sector_group": res.get("sector_group", "Other"),
     }
 
@@ -146,7 +154,7 @@ def sort_key(row: dict):
     mediocre one at a bargain price."""
     mos = row.get("margin_of_safety")
     return (QUALITY_ORDER.get(row["quality_grade"], 3), PRICE_ORDER.get(row.get("price_rating"), 3),
-            -row["quality_score"], -(mos if mos is not None else -9))
+            bool(row.get("recent_earnings_falling")), -row["quality_score"], -(mos if mos is not None else -9))
 
 
 def write_output(out_dir: Path, results: list[dict], meta: dict) -> dict:
@@ -269,10 +277,12 @@ def main(argv=None) -> int:
             return ("excluded_type", prof.kind)
         # SEC's "recent filings" list can miss the last 10-K for busy filers (lots of Form 4s),
         # so the company facts decide whether 10-K data exists.
-        rows, shares = cached_table(cache, sec, listing.cik, prof.latest_10k_filed)
+        rows, shares, ttm = cached_table(cache, sec, listing.cik, filing_key(prof))
         if old_cik:
             old_prof = sec.profile(old_cik)
-            old_rows, old_shares = cached_table(cache, sec, old_cik, old_prof.latest_10k_filed if old_prof else None)
+            old_rows, old_shares, old_ttm = cached_table(cache, sec, old_cik, filing_key(old_prof) if old_prof else None)
+            if not rows:
+                ttm = ttm or old_ttm
             rows = merge_predecessor(old_rows, rows)
             shares = shares or old_shares
         if not rows:
@@ -292,7 +302,7 @@ def main(argv=None) -> int:
             price=ph.price, price_as_of=ph.as_of, shares_outstanding=shares_now, price_history=ph,
             treasury_10y=treasury, restatements=prof.restatement_8k, auditor_changes=prof.auditor_change_8k,
             amended_10k=prof.amended_10k, overrides=overrides.get(listing.ticker.upper()),
-            exchange=listing.exchange, sector=prof.sic_description,
+            exchange=listing.exchange, sector=prof.sic_description, ttm=ttm,
         ))
         if shares_note:
             res["notes"].append(shares_note)
