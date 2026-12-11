@@ -234,3 +234,34 @@ def test_run_main_writes_both_modules(tmp_path, monkeypatch):
     assert bx == {"BACK": "too_short_or_losses", "RENT": "excluded_type"}
     assert lx == {"RENT": "excluded_type"}
     assert l["counts"]["scored"] == 2 and b["counts"]["scored"] == 1
+
+
+def test_growth_uses_lower_of_5_and_10_years():
+    rows = rows_for(growth=0.05, payout=0, debt=1e9)
+    for r in rows[-6:-5]:                   # a slump year five years back (2020)
+        r["eps_diluted"] *= 0.4
+        r["net_income"] *= 0.4
+    res = run(rows, pe=10)
+    assert res["growth_5y"] > 0.15 and res["growth_used"] == pytest.approx(res["growth_10y"])
+    assert res["category"] == lynch.STALWART
+
+
+def test_one_off_gain_below_operating_line():
+    rows = rows_for(growth=0.10, debt=1e9)
+    last = rows[-1]
+    ttm = {"net_income": last["net_income"] * 1.8, "operating_income": last["operating_income"] * 1.1,
+           "end": "2026-09-30", "months": 9}
+    res = run(rows, ttm=ttm, mcap=last["net_income"] * 20)
+    assert res["earnings_ttm"] == pytest.approx(last["net_income"] * 1.1)
+    assert res["pe"] == pytest.approx(20 / 1.1)
+    assert any(w.startswith("One-off gain") for w in res["warnings"])
+    ttm["operating_income"] = last["operating_income"] * 1.7   # the business itself grew: no adjustment
+    assert run(rows, ttm=ttm)["earnings_ttm"] == pytest.approx(last["net_income"] * 1.8)
+
+
+def test_fast_compounder_in_cyclical_industry_is_not_cyclical():
+    rows = rows_for(growth=0.30)
+    for r, f in zip(rows[-10:], [1, 0.7, 1, 1, 0.7, 1, 1, 1, 1, 1]):
+        r["eps_diluted"] *= f
+        r["net_income"] *= f
+    assert run(rows, sic=3674)["category"] != lynch.CYCLICAL

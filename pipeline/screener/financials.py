@@ -236,7 +236,7 @@ def latest_shares_outstanding(facts: dict) -> tuple[float, str] | None:
 
 
 QUARTERLY_FORMS = ("10-Q", "10-Q/A")
-TTM_FIELDS = ("net_income", "dna", "capex", "sbc", "operating_cash_flow", "revenue")
+TTM_FIELDS = ("net_income", "dna", "capex", "sbc", "operating_cash_flow", "revenue", "operating_income")
 
 
 def _ytd_facts(facts: dict, field: str) -> list[tuple[date, date, float, str]]:
