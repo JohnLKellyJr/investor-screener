@@ -10,7 +10,7 @@
     { key: "young", name: "Young Buffett", style: "1956–69: cheap, small, overlooked", live: true,
       photoFile: "img/investors/young_buffett.jpg", color: "#3aa0ff", href: "young-buffett" },
     { key: "lynch", name: "Peter Lynch", style: "Growth at a reasonable price", live: true, photoFile: "img/investors/lynch.jpg", color: "#ffb547" },
-    { key: "druckenmiller", name: "Stan Druckenmiller", style: "Liquidity and macro trends (+ Soros flag)", live: true, color: "#ff7a59" },
+    { key: "druckenmiller", name: "Stan Druckenmiller", style: "Liquidity and macro trends (+ Soros flag)", live: true, photoFile: "img/investors/druckenmiller.jpg", color: "#ff7a59" },
     { key: "dalio", name: "Ray Dalio", style: "All Weather regimes", color: "#8b7cf6" },
     { key: "camillo", name: "Chris Camillo", style: "Social arbitrage (experimental)", color: "#ff5fa2" },
   ];
