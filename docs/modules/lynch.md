@@ -55,11 +55,17 @@ Each check is Ideal (1 point), OK (½) or Poor (0); the score is the average of 
 | Net cash ÷ market value | not banks/insurers | net cash ≥ 10% | down to net debt of 25% | net debt > 25% |
 | Inventory growth vs sales growth (last year) | companies that report inventory | slower than sales | up to 5 pts faster | > 5 pts faster |
 | Equity ÷ assets | banks, insurers | ≥ 8% | 5.5–8% | < 5.5% |
+| Return on assets (3-year average) | banks, insurers | ≥ 1.2% | 0.8–1.2% | < 0.8% |
+| Credit losses ÷ loans (3 years) | banks and lenders | < 0.4% a year | 0.4–1.0% | > 1.0% |
+| Combined ratio (5-year average) | insurers | < 95% | 95–100% | > 100% |
+| Profitable years (last 10) | banks, insurers | all | one loss | more |
+| Earnings vs 10-year median | banks, insurers | < 1.5× | 1.5–2× | > 2× (also caps price at Fairly priced) |
+| Share count change (3 years) | all | shrinking ≥ 0.5% a year (buybacks) | up to +2% | > +2% |
+| Insider buying (last 12 months) | all | officers or directors bought ≥ $100K on the open market, or 2+ of them bought | not scored | not scored |
 | Recent earnings (last 12 months vs last annual) | all | not down | down ≤ 10% | down > 10% |
 | Years earnings grew (last 5) | stalwarts, fast growers | 4–5 | 3 | ≤ 2 |
 | Growth pace | fast growers | 15–30% a year | 30–50% | > 50% |
 | Sales growth (3 years) | fast growers | ≥ 12% a year | 6–12% | < 6% |
-| Share count change (3 years) | fast growers | < 1% a year | 1–3% | > 3% |
 | Dividend record | slow growers, stalwarts | paid every year of 5 and raised | paid 4–5 years | less |
 | Dividend payout (3 years) | slow growers, stalwarts | ≤ 60% | 60–80% | > 80% |
 | Earnings vs 10-year median | cyclicals | < 1.25× | 1.25–1.6× | > 1.6× |
@@ -76,20 +82,25 @@ Story grade: **Strong** 70+, **Mixed** 45–69, **Weak** under 45.
 | Mixed story | Cheap, check the story | Pass | Avoid |
 | Weak story | Value trap risk | Avoid | Avoid |
 
-The list is ordered by verdict, then lowest PEG, then story score. The leaderboard column shows the top 10 "Lynch buy candidate" and "Good stock, fair price" stocks.
+Within a verdict the list is ordered by story score (best first), with the lowest PEG breaking ties, so a great company at a fair price ranks above a weaker one at a lower price.
+
+**Too cheap?** A P/E under 6 (not turnarounds or asset plays) gets a warning: Lynch said a very low P/E usually means the market expects earnings to fall. These stocks are listed after the others with the same verdict and left out of the leaderboard top 10.
+
+The leaderboard column shows the top 10 "Lynch buy candidate" and "Good stock, fair price" stocks.
+
+**Insider data:** SEC's quarterly Insider Transactions Data Sets (Forms 3, 4 and 5), the last four quarters, open-market purchases (code P) and sales (code S). Buying by 10% outside holders is ignored. Sales are shown but never count against a company: "insiders might sell for any number of reasons, but they buy for only one."
 
 ## Manual checklist
 
 The screen can't judge these; answer them per ticker in `config/lynch_overrides.yaml`. A "no" lowers the story grade one step.
 
 - The two-minute drill: why do I own it, what has to happen, what could go wrong?
-- Are insiders buying (SEC Form 4)?
+- Do I know the product from my own life or work?
 - Is it dull, disagreeable, overlooked or a spin-off?
 - Is it avoiding "diworseification"?
 
 ## Not done yet
 
-- Insider buying from SEC Form 4 filings (left as a manual check for now; parsing every Form 4 is a large job).
 - Institutional ownership and analyst coverage (no free source).
 
 ## Data

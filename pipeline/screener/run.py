@@ -25,6 +25,7 @@ from .financials import annual_table, apply_splits, latest_shares_outstanding, t
 from .http import Fetcher
 from .macro import FRED_HOSTS, Macro
 from .prices import PRICE_HOSTS, PRICE_RETRIES, PRICE_TIMEOUTS, Prices
+from .insiders import Insiders
 from .sec import SEC, SEC_HOSTS
 from .sectors import SECTORS, sector_group
 
@@ -32,7 +33,7 @@ log = logging.getLogger("screener")
 
 ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_TREASURY = 0.045
-TABLE_VERSION = 7
+TABLE_VERSION = 8
 MODULES = ("buffett", "lynch")
 _COMMON = ("listed", "skipped_time_budget", "no_10k", "excluded_type", "no_price", "below_min_cap", "scored", "error")
 STATUSES = {"buffett": _COMMON + ("too_short_or_losses",), "lynch": _COMMON + ("too_short", "losing_money")}
@@ -217,7 +218,7 @@ def write_lynch_output(out_dir: Path, results: list[dict], meta: dict) -> dict:
         "counts": {**meta.get("counts", {}), "verdicts": verdicts, "categories": lynch.category_counts(rows)},
         "categories": lynch.CATEGORIES,
         "category_blurbs": lynch.CATEGORY_BLURB,
-        "top10": [r["ticker"] for r in rows if r["verdict_rank"] <= 2][:10],
+        "top10": [r["ticker"] for r in rows if r["verdict_rank"] <= 2 and not r.get("too_cheap")][:10],
         "sectors": SECTORS,
         "companies": rows,
     }
@@ -275,6 +276,7 @@ def main(argv=None) -> int:
         log.error("No price source is reachable from this machine; stocks can't be valued. Stopping early.")
         return 1
 
+    insider_data = Insiders(fetcher, cache).summary()
     listings = sec.listings()
     if args.tickers:
         wanted = {t.strip().upper() for t in args.tickers.split(",")}
@@ -359,7 +361,8 @@ def main(argv=None) -> int:
                 ticker=listing.ticker, name=name, kind=prof.kind, rows=rows, price=ph.price, price_as_of=ph.as_of,
                 market_cap=mcap, price_history=ph, sic=prof.sic, ttm=ttm, exchange=listing.exchange,
                 sector=prof.sic_description, overrides=lynch_overrides.get(listing.ticker.upper()),
-                restatements=prof.restatement_8k,
+                restatements=prof.restatement_8k, insiders=insider_data.get(listing.cik),
+                insider_data=bool(insider_data),
             ))
             if changed:
                 res["warnings"].append(changed)
