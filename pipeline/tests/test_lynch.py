@@ -242,6 +242,10 @@ def test_run_main_writes_both_modules(tmp_path, monkeypatch):
     assert lx == {"RENT": "excluded_type"}
     assert l["counts"]["scored"] == 2 and b["counts"]["scored"] == 1
     assert next(c for c in l["companies"] if c["ticker"] == "STDY")["insider_buying"]
+    y = json.loads((data / "young_buffett.json").read_text())
+    assert {c["ticker"] for c in y["companies"]} == {"STDY", "BACK"} and (data / "young_buffett" / "BACK.json").exists()
+    yx = {c["ticker"]: c["reason"] for c in json.loads((data / "young_buffett_excluded.json").read_text())["companies"]}
+    assert yx == {"RENT": "excluded_type"}
 
 
 def test_growth_uses_lower_of_5_and_10_years():
