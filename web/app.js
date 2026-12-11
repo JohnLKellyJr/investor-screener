@@ -5,12 +5,29 @@
   // Where the data lives: data/ next to the page (GitHub Pages build) or ../data/ (repo checkout).
   const DATA_BASES = ["data/", "../data/"];
   const MODULES = [
-    { key: "buffett", name: "Warren Buffett", style: "Wonderful company at a fair price", live: true },
-    { key: "lynch", name: "Peter Lynch", style: "Growth at a reasonable price", live: true },
-    { key: "druckenmiller", name: "Stan Druckenmiller", style: "Top-down macro (+ Soros flag)" },
-    { key: "dalio", name: "Ray Dalio", style: "All Weather regimes" },
-    { key: "camillo", name: "Chris Camillo", style: "Social arbitrage (experimental)" },
+    { key: "buffett", name: "Warren Buffett", style: "Wonderful company at a fair price", live: true,
+      photo: "Warren_Buffett_at_the_2015_SelectUSA_Investment_Summit_(cropped).jpg", hue: 210 },
+    { key: "lynch", name: "Peter Lynch", style: "Growth at a reasonable price", live: true, hue: 150 },
+    { key: "druckenmiller", name: "Stan Druckenmiller", style: "Top-down macro (+ Soros flag)", hue: 25 },
+    { key: "dalio", name: "Ray Dalio", style: "All Weather regimes", photo: "Ray_Dalio_Sept_23_2017_NYC.jpg", hue: 280 },
+    { key: "camillo", name: "Chris Camillo", style: "Social arbitrage (experimental)", hue: 340 },
   ];
+  // Investor portraits: freely licensed photos from Wikimedia Commons where one exists, loaded
+  // from Commons with a link to the file page (author and licence). Initials show underneath
+  // and stay visible when there is no free photo or it fails to load.
+  const COMMONS = (f, w) => "https://commons.wikimedia.org/wiki/Special:FilePath/" + encodeURIComponent(f) + "?width=" + w;
+  const COMMONS_PAGE = (f) => "https://commons.wikimedia.org/wiki/File:" + encodeURIComponent(f);
+  function avatar(key, big) {
+    const m = MODULES.find((x) => x.key === key);
+    if (!m) return "";
+    const initials = m.name.split(" ").map((w) => w[0]).join("").slice(0, 2);
+    const img = m.photo ? `<img src="${esc(COMMONS(m.photo, big ? 160 : 80))}" alt="" loading="lazy" onerror="this.remove()">` : "";
+    return `<span class="avatar${big ? " big" : ""}" style="--hue:${m.hue}" aria-hidden="true">${esc(initials)}${img}</span>`;
+  }
+  function photoCredit(key) {
+    const m = MODULES.find((x) => x.key === key);
+    return m && m.photo ? `<p class="note">Photo of ${esc(m.name)}: <a href="${esc(COMMONS_PAGE(m.photo))}" target="_blank" rel="noopener">Wikimedia Commons</a> (author and licence on the file page).</p>` : "";
+  }
   const QUALITY = ["Wonderful", "Good/Fair", "Fails"];
   const PRICE = ["Amazing price", "Fair price", "Full price"];
   const CELL_TONE = {
@@ -142,7 +159,7 @@
     const [d, ly] = await Promise.all([loadBuffett(), loadLynch()]);
     if (!d && !ly) return emptyState();
     const cols = MODULES.map((m) => {
-      const head = `<header><a href="#/${m.key}">${esc(m.name)}</a><div class="style">${esc(m.style)}</div></header>`;
+      const head = `<header class="inv">${avatar(m.key)}<div><a href="#/${m.key}">${esc(m.name)}</a><div class="style">${esc(m.style)}</div></div></header>`;
       if (m.key === "buffett" && d) {
         const byTicker = Object.fromEntries(d.companies.map((c) => [c.ticker, c]));
         const top = d.companies.filter((c) => c.verdict_rank <= 3 && visible(c)).slice(0, 10).map((c) => c.ticker);
@@ -161,14 +178,15 @@
         return `<section class="card col">${head}
           <ol>${items || `<li class="empty muted small" style="padding:16px">No strong stories at a reasonable price today.</li>`}</ol></section>`;
       }
-      return `<section class="card col soon"><header><span style="font-weight:650">${esc(m.name)}</span><div class="style">${esc(m.style)}</div></header>
+      return `<section class="card col soon"><header class="inv">${avatar(m.key)}<div><span style="font-weight:650">${esc(m.name)}</span><div class="style">${esc(m.style)}</div></div></header>
           <div class="empty">${m.live ? "No data yet" : "Coming soon"}</div></section>`;
     }).join("");
     app.innerHTML = `<h1>Leaderboard</h1>
       <p class="lede">Each column is one investor's rules applied to US stocks over $300M. Columns are never blended. Click a column or ticker for the reasoning.</p>
       ${d ? marketCards(d) : ""}
       <div class="grid board">${cols}</div>
-      <p class="note">Buffett column: Wonderful companies (quality score 80+) that passed every knockout, best price first. Lynch column: strong stories (score 70+) that are undervalued or fairly priced, lowest PEG first.${state.hidden.size ? ` Hiding ${state.hidden.size} sector(s); change this on a module page.` : ""}</p>`;
+      <p class="note">Buffett column: Wonderful companies (quality score 80+) that passed every knockout, best price first. Lynch column: strong stories (score 70+) that are undervalued or fairly priced, lowest PEG first.${state.hidden.size ? ` Hiding ${state.hidden.size} sector(s); change this on a module page.` : ""}</p>
+      <p class="note">Investor photos are freely licensed images from Wikimedia Commons where one exists (credits on each investor's page); the others show initials.</p>`;
   }
 
   // ------------------------------------------------------------------ Buffett module view
@@ -195,7 +213,7 @@
     });
 
     app.innerHTML = `<div class="crumbs"><a href="#/">Leaderboard</a> / Warren Buffett</div>
-      <h1>Warren Buffett</h1>
+      <h1 class="co">${avatar("buffett", true)}<span>Warren Buffett</span></h1>
       <p class="lede">${esc(d.question)} Quality and price are scored separately, then combined in the matrix. The list ranks quality first and price second. <a href="https://github.com/JohnLKellyJr/investor-screener/blob/main/docs/modules/buffett.md" target="_blank" rel="noopener">Read the rules</a>.</p>
       ${marketCards(d)}
       <h2>The Buffett matrix</h2>
@@ -219,7 +237,8 @@
         <p class="note" style="margin-top:-4px">Over $300M and profitable for the last 5 years, but failed a knockout rule. Companies with a loss in the last 5 years, REITs and utilities are not listed.</p>
         <div class="toolbar" style="margin-top:10px"><input id="kq" type="search" placeholder="Search knocked-out companies" value="${esc(state.koSearch)}"></div>
         <div class="table-wrap"><table id="ko"><thead><tr><th>Company</th><th>Failed</th><th class="num">Market cap</th></tr></thead><tbody></tbody></table></div>
-      </div>`;
+      </div>
+      ${photoCredit("buffett")}`;
 
     app.querySelectorAll(".cell").forEach((b) => b.addEventListener("click", () => {
       state.filter = state.filter === b.dataset.cell ? null : b.dataset.cell;
@@ -406,7 +425,7 @@
     const c = d.counts || {};
 
     app.innerHTML = `<div class="crumbs"><a href="#/">Leaderboard</a> / Peter Lynch</div>
-      <h1>Peter Lynch</h1>
+      <h1 class="co">${avatar("lynch", true)}<span>Peter Lynch</span></h1>
       <p class="lede">${esc(d.question)} Each stock is sorted into one of Lynch's six categories, checked with the tests he used for that kind of stock, and priced with the PEG ratio. <a href="https://github.com/JohnLKellyJr/investor-screener/blob/main/docs/modules/lynch.md" target="_blank" rel="noopener">Read the rules</a>.</p>
       <div class="grid stats">
         <div class="card stat"><div class="label">Stocks scored</div><div class="value">${d.companies.length}</div><div class="sub">Profitable over the last 12 months, 5+ years of data · ${esc((d.universe || {}).description || "")}</div></div>

@@ -32,7 +32,7 @@ log = logging.getLogger("screener")
 
 ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_TREASURY = 0.045
-TABLE_VERSION = 6
+TABLE_VERSION = 7
 MODULES = ("buffett", "lynch")
 _COMMON = ("listed", "skipped_time_budget", "no_10k", "excluded_type", "no_price", "below_min_cap", "scored", "error")
 STATUSES = {"buffett": _COMMON + ("too_short_or_losses",), "lynch": _COMMON + ("too_short", "losing_money")}

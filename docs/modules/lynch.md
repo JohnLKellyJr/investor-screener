@@ -20,17 +20,19 @@ Checked in this order; the first match wins.
 | Category | Rule |
 |---|---|
 | Turnaround | A net loss in one of the last 3 fiscal years, with an operating loss that year too (a write-down below the operating line is a one-off, not a turnaround), and profitable now |
-| Cyclical | In a cyclical industry (mining, oil and gas, chemicals, steel and metals, paper, lumber, building materials, homebuilders, autos, airlines, shipping, heavy machinery, semiconductors, hotels) **and** EPS fell more than 20% in at least 2 of the last 10 years |
+| Cyclical | Not a 15%+ a year grower over 10 years, in a cyclical industry (mining, oil and gas, chemicals, steel and metals, paper, lumber, building materials, homebuilders, autos, airlines, shipping, heavy machinery, semiconductors, hotels) **and** EPS fell more than 20% in at least 2 of the last 10 years |
 | Asset play | Not a bank or insurer, and net cash ≥ 40% of market value, or market value < 0.8× tangible book value |
-| Slow grower | 5-year EPS growth under 5% a year |
-| Stalwart | 5-year EPS growth 5–15% a year |
-| Fast grower | 5-year EPS growth 15% a year or more |
+| Slow grower | EPS growth under 5% a year |
+| Stalwart | EPS growth 5–15% a year |
+| Fast grower | EPS growth 15% a year or more |
+
+EPS growth is the **lower of the 5-year and 10-year rates**. Five years back is 2020 for most companies, a slump year (Covid, bank and insurer losses), and growth measured from a slump looks far faster than the business really grows.
 
 Lynch described stalwarts as 10–12% growers and fast growers as 20–25%; the bands here close the gaps between his examples.
 
 ## Step 2: price (sets Undervalued / Fairly priced / Overpriced)
 
-P/E = market value ÷ last-12-months net income.
+P/E = market value ÷ last-12-months net income. If that net income rose more than 15% and more than 15 points faster than operating income, the jump came from below the operating line (often a gain on a stake in another company), so the P/E uses last year's net income grown at the operating income's pace, with a warning.
 
 | Category | Main price measure | Ideal (Undervalued) | OK (Fairly priced) | Poor (Overpriced) |
 |---|---|---|---|---|
@@ -39,7 +41,7 @@ P/E = market value ÷ last-12-months net income.
 | Turnaround | Market value ÷ 10-year median net income ("normal" earnings) | < 10× | 10–15× | > 15× |
 | Asset play | Market value ÷ tangible book value | < 1× | 1–1.5× | > 1.5× |
 
-- Growth is the 5-year EPS growth rate (3-year averages at the ends if a year was a loss), capped at **25%** for the PEG: Lynch doubted faster growth could last.
+- Growth is the lower of the 5- and 10-year EPS growth rates (3-year averages at the ends if a year was a loss), capped at **25%** for the PEG: Lynch doubted faster growth could last.
 - Price is capped at **Fairly priced** when last-12-months earnings are more than 20% below the last annual report (a cheap PEG on shrinking earnings), and for cyclicals whose earnings are more than 1.6× their 10-year median (a low P/E at the peak is a trap).
 - Shown for reference: P/E against the company's own 10-year median P/E (Ideal < 0.9×, OK 0.9–1.25×, Poor > 1.25×), and a **Lynch fair value**: earnings × fair P/E, where fair P/E = growth + yield (in %), capped at 30. Cyclicals use the lower of recent and 10-year median earnings; turnarounds use 10-year median earnings × 15; asset plays use the larger of tangible book and net cash.
 

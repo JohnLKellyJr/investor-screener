@@ -148,3 +148,12 @@ details.sectors summary::-webkit-details-marker { display: none; }
 .chip:hover { border-color: #b9c3cf; }
 .chip.sel { background: var(--accent); border-color: var(--accent); color: #fff; }
 .chip.sel span { color: #d6e2ee; }
+
+/* Investor portraits: initials underneath, photo on top when a free one exists */
+.avatar { position: relative; flex: none; display: inline-flex; align-items: center; justify-content: center;
+  width: 36px; height: 36px; border-radius: 50%; overflow: hidden; font-size: 13px; font-weight: 700; letter-spacing: .02em;
+  color: hsl(var(--hue, 210) 45% 30%); background: hsl(var(--hue, 210) 45% 90%); border: 1px solid hsl(var(--hue, 210) 30% 82%); }
+.avatar img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: 50% 20%; background: #fff; }
+.avatar.big { width: 56px; height: 56px; font-size: 19px; margin-right: 14px; }
+.col header.inv { display: flex; gap: 10px; align-items: center; }
+.col header.inv > div { min-width: 0; }

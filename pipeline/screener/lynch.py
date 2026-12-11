@@ -118,6 +118,28 @@ def eligibility(rows, ttm, kind) -> str | None:
     return None
 
 
+def one_off_gain(rows, ttm):
+    """(earnings, warning) when last-12-months net income jumped far more than operating income,
+    which means a gain below the operating line, such as a rise in the value of a stake in
+    another company. Lynch priced stocks on earnings from the business, so the P/E then uses
+    last year's net income grown at the operating income's pace. None otherwise."""
+    if not ttm or not rows:
+        return None
+    last = rows[-1]
+    ni, oi = ttm.get("net_income"), ttm.get("operating_income")
+    ni0, oi0 = last.get("net_income"), last.get("operating_income")
+    if not (ni and oi and ni0 and oi0) or ni0 <= 0 or oi0 <= 0 or oi <= 0:
+        return None
+    ni_growth, oi_growth = ni / ni0 - 1, oi / oi0 - 1
+    if ni_growth <= 0.15 or ni_growth - oi_growth <= 0.15:
+        return None
+    adjusted = ni0 * oi / oi0
+    return adjusted, (f"One-off gain: net income over the 12 months to {ttm.get('end')} was {money(ni)}, up "
+                      f"{pct(ni_growth, 0)}, while operating income rose {pct(oi_growth, 0)}. The extra likely came from "
+                      f"below the operating line (often a gain on investments). The P/E uses {money(adjusted)}: "
+                      "last year's net income grown at the operating income's pace.")
+
+
 def eps_series(rows):
     eps = [r.get("eps_diluted") for r in rows]
     if len(_clean(eps)) >= 4:
@@ -163,7 +185,8 @@ def classify(inp: Inputs, rows, g5, g10):
         return TURNAROUND, f"Lost money in fiscal {yrs} and has been profitable over the last 12 months."
     eps, _ = eps_series(ten)
     drops = big_drops(eps)
-    if is_cyclical_industry(inp.sic) and drops >= CYCLICAL_DROPS:
+    # A company that compounded 15%+ a year for a decade is a grower, whatever its industry (Nvidia).
+    if is_cyclical_industry(inp.sic) and drops >= CYCLICAL_DROPS and not (g10 is not None and g10 >= FAST_MIN):
         return CYCLICAL, (f"Cyclical industry ({inp.sector or 'SIC ' + str(inp.sic)}) and earnings fell more than 20% "
                           f"in {drops} of the last {len(ten) - 1} years.")
     if not financial and inp.market_cap:
@@ -173,14 +196,23 @@ def classify(inp: Inputs, rows, g5, g10):
             return ASSET, f"Net cash of {money(nc)} is {nc / inp.market_cap:.0%} of the market value."
         if tb and tb > 0 and inp.market_cap < 0.8 * tb:
             return ASSET, f"Market value is {inp.market_cap / tb:.2f}× tangible book value ({money(tb)})."
-    g = g5 if g5 is not None else g10
+    g = steady_growth(g5, g10)
     if g is None:
         return SLOW, "Earnings growth could not be measured; treated as a slow grower."
+    basis = "a year (the lower of the 5- and 10-year rates)" if (g5 is not None and g10 is not None) else "a year"
     if g < SLOW_MAX:
-        return SLOW, f"Earnings grew {pct(g)} a year over the last 5 years (under {SLOW_MAX:.0%})."
+        return SLOW, f"Earnings grew {pct(g)} {basis}, under {SLOW_MAX:.0%}."
     if g < FAST_MIN:
-        return STALWART, f"Earnings grew {pct(g)} a year over the last 5 years ({SLOW_MAX:.0%}–{FAST_MIN:.0%})."
-    return FAST, f"Earnings grew {pct(g)} a year over the last 5 years ({FAST_MIN:.0%} or more)."
+        return STALWART, f"Earnings grew {pct(g)} {basis}, between {SLOW_MAX:.0%} and {FAST_MIN:.0%}."
+    return FAST, f"Earnings grew {pct(g)} {basis}, {FAST_MIN:.0%} or more."
+
+
+def steady_growth(g5, g10):
+    """The lower of the 5- and 10-year EPS growth rates. Five years back is 2020 for many
+    companies, a slump year (Covid, bank and insurer losses), which makes 5-year growth look
+    far faster than the business really grows."""
+    vals = [g for g in (g5, g10) if g is not None]
+    return min(vals) if vals else None
 
 
 # ---------------------------------------------------------------------------
@@ -201,14 +233,18 @@ def evaluate(inp: Inputs) -> dict:
         notes.append("EPS is not reported for every year (common with several share classes); net income growth is used.")
 
     earnings = latest_earnings(rows, inp.ttm)
+    one_off = one_off_gain(rows, inp.ttm)
+    if one_off:
+        earnings, msg = one_off
+        warnings.append(msg)
     mcap = inp.market_cap
     pe = mcap / earnings if (mcap and earnings and earnings > 0) else None
     divs = last.get("dividends")
     yld = (divs / mcap) if (divs and mcap) else 0.0
     category, why = classify(inp, rows, g5, g10)
 
-    # growth rate behind the PEG: 5 years; cyclicals use the whole cycle (10 years)
-    g_used = g10 if category == CYCLICAL and g10 is not None else g5 if g5 is not None else g10
+    # growth rate behind the PEG: the lower of 5 and 10 years; cyclicals use the whole cycle (10 years)
+    g_used = g10 if category == CYCLICAL and g10 is not None else steady_growth(g5, g10)
     g_capped = min(g_used, GROWTH_CAP) if g_used is not None else None
     if g_used is not None and g_used > GROWTH_CAP:
         notes.append(f"Growth of {pct(g_used)} a year is capped at {GROWTH_CAP:.0%} for the PEG: Lynch doubted faster growth could last.")
