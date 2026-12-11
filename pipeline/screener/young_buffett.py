@@ -134,6 +134,15 @@ def trap_flags(inp: Inputs, rows) -> list[str]:
         ni_now = rows[-1].get("net_income")
     if ni_now is not None and ni_now <= 0:
         flags.append(f"Losing money: net income over the last 12 months was {money(ni_now)}.")
+        nc_now = ncav(rows[-1]) if rows else None
+        if nc_now and nc_now > 0 and -ni_now > 0.2 * nc_now:
+            # Graham's margin of safety is the net current assets; a big loss spends it.
+            flags.append(f"Eating its assets: a year of losses at this rate would use up {pct(-ni_now / nc_now, 0)} "
+                         "of its net current assets.")
+    ni_then = rows[-4].get("net_income") if len(rows) >= 4 else None
+    ni_recent = [x for x in (rows[-1].get("net_income") if rows else None, (inp.ttm or {}).get("net_income")) if x is not None]
+    if ni_then and ni_then > 0 and ni_recent and 0 < min(ni_recent) < 0.5 * ni_then:
+        flags.append(f"Earnings collapsing: net income fell from {money(ni_then)} three years ago to {money(min(ni_recent))}.")
     fcf = [r.get("free_cash_flow") for r in rows[-3:]]
     if sum(1 for x in fcf if x is not None and x < 0) >= 2:
         flags.append("Burning cash: free cash flow was negative in 2 of the last 3 years.")

@@ -36,6 +36,8 @@ Each flag is a reason a cheap stock may stay cheap:
 
 - **Shrinking sales:** revenue down more than 5% a year over 3 years.
 - **Losing money:** net income over the last 12 months is zero or negative.
+- **Eating its assets:** the last 12 months' loss is more than 20% of net current assets, so the margin of safety is being spent (Graham's net-nets worked when the assets stayed put).
+- **Earnings collapsing:** net income (last year or last 12 months) is still positive but less than half of what it was three years earlier.
 - **Burning cash:** free cash flow negative in 2 of the last 3 years.
 - **Diluting shareholders:** share count up more than 10% in 3 years.
 - **Net current assets shrinking:** down more than 25% in 3 years.

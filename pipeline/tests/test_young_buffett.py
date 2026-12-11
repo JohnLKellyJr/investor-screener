@@ -75,3 +75,19 @@ def test_summary_and_sort():
     a = yb.summary_row({**yb.evaluate(inputs([row(2016 + i) for i in range(10)], mcap=70)), "sector_group": "Industrials"})
     b = yb.summary_row(yb.evaluate(inputs([row(2016 + i) for i in range(10)], mcap=300)))
     assert sorted([b, a], key=yb.sort_key)[0]["ticker"] == a["ticker"] and a["flag_count"] == 0
+
+
+def test_big_losses_eat_the_net_net():
+    rows = [row(2016 + i) for i in range(10)]          # NCAV 120
+    res = yb.evaluate(inputs(rows, mcap=50, ttm={"net_income": -40.0, "end": "2026-09-30"}))
+    names = [f.split(":")[0] for f in res["flags"]]
+    assert names == ["Losing money", "Eating its assets"] and res["verdict"] == "Likely value trap"
+    small = yb.evaluate(inputs(rows, mcap=50, ttm={"net_income": -5.0, "end": "2026-09-30"}))
+    assert small["verdict"] == "Net-net bargain"     # Graham bought small losers below liquidation value
+
+
+def test_collapsing_earnings_flag():
+    rows = [row(2016 + i, ni=30.0) for i in range(10)]
+    rows[-1] = row(2025, ni=10.0)
+    res = yb.evaluate(inputs(rows, mcap=200))
+    assert any(f.startswith("Earnings collapsing") for f in res["flags"]) and res["verdict"] != "Graham bargain"
