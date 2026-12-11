@@ -14,10 +14,10 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from screener import buffett, lynch, young_buffett  # noqa: E402
+from screener import buffett, druckenmiller as dm, lynch, young_buffett  # noqa: E402
 from screener.financials import annual_table  # noqa: E402
 from screener.prices import PriceHistory  # noqa: E402
-from screener.run import write_lynch_output, write_output, write_young_output  # noqa: E402
+from screener.run import write_druckenmiller_output, write_lynch_output, write_output, write_young_output  # noqa: E402
 from screener.sectors import SECTORS  # noqa: E402
 from synth import company, facts_from  # noqa: E402
 
@@ -91,6 +91,54 @@ def main(out: str) -> None:
         "universe": {"description": "Demo: 20 fictional companies", "min_market_cap_usd": 3e8},
         "counts": {"listed": 20},
     })
+    write_druckenmiller_output(Path(out), demo_druckenmiller(rnd), {
+        "demo": True, "generated_at": "2025-12-01T12:00:00+00:00",
+        "universe": {"description": "Demo: made-up prices for the real asset list"}})
+
+
+def demo_druckenmiller(rnd):
+    """Made-up macro series and prices run through the real Druckenmiller rules."""
+    from datetime import date, timedelta
+    d0 = date(2020, 1, 1)
+
+    def daily(f, n=2160, step=1):
+        return [((d0 + timedelta(days=i * step)).isoformat(), f(i)) for i in range(n // step)]
+    walcl = daily(lambda i: 7.0e6 - 300 * max(0, i - 1500) + 900 * max(0, i - 2000), step=7)
+    tga = daily(lambda i: 750_000.0, step=7)
+    rrp = daily(lambda i: 400.0 - min(390, i * 0.5))
+    cpi = [(f"{2006 + i // 12}-{i % 12 + 1:02d}-01", 200 * 1.0025 ** i) for i in range(240)]
+    signals = {s["key"]: s for s in [
+        dm.liquidity_signal(dm.net_liquidity(walcl, tga, rrp)),
+        dm.fed_signal(daily(lambda i: 5.3 if i < 1900 else 4.4)),
+        dm.real_rate_signal(daily(lambda i: 2.2 - max(0, i - 1950) * 0.003)),
+        dm.curve_signal(daily(lambda i: -0.4 + i * 0.0004), daily(lambda i: 0.2)),
+        dm.credit_signal(daily(lambda i: 3.4 + 0.1 * ((i % 90) / 90))),
+        dm.dollar_signal(daily(lambda i: 125 - max(0, i - 1900) * 0.02)),
+        dm.inflation_signal(cpi)] if s}
+    for s in signals.values():
+        s["as_of"] = "2025-11-28"
+    prices = {}
+    for t in dm.ASSETS:
+        drift = rnd.uniform(-0.006, 0.014) * (2.5 if t == "BTC-USD" else 1)
+        vol = 0.08 if t == "BTC-USD" else 0.002 if t == "BIL" else 0.035
+        px, series = 100.0, []
+        for i in range(156):
+            px *= 1 + drift + rnd.gauss(0, vol) + (0.05 if t in ("GLD", "SLV") and i > 140 else 0)
+            series.append((f"{2013 + i // 12}-{i % 12 + 1:02d}-01", px))
+        prices[t] = series
+    assets = dm.evaluate_assets(prices, signals, tbill_yield=4.2, inflation_yoy=signals["I"]["value"])
+    rows = [{"issuer": f"{n} (fictional)", "cusip": f"DEMO{i:05d}", "value": v, "shares": v / 50, "put_call": None,
+             "title": "COM", "share_type": "SH", "ticker": f"DEM{chr(65 + i)}"}
+            for i, (n, v) in enumerate([("Alder Brands", 6.1e8), ("Beacon Payments", 4.2e8), ("Cedar Rail", 2.6e8),
+                                        ("Fjord Software", 2.2e8), ("Kestrel Chips", 1.5e8)])]
+    before = [dict(r, shares=r["shares"] * 0.7) for r in rows[1:]] + [{"issuer": "Old Holding (fictional)", "cusip": "OLD", "value": 1e8,
+                                                                        "shares": 1, "put_call": None, "title": "COM", "share_type": "SH"}]
+    positions, sold = dm.compare_holdings(rows, before)
+    holdings = {"filer": "Duquesne Family Office LLC (demo)", "cik": dm.DUQUESNE_CIK, "period": "2025-09-30", "filed": "2025-11-14",
+                "previous_period": "2025-06-30", "url": "https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&CIK=1536411&type=13F-HR",
+                "total_value": sum(r["value"] for r in rows), "positions": positions, "sold": sold}
+    return {"signals": signals, "regime": dm.regime(signals), "assets": assets, "holdings": holdings,
+            "extra": {"tbill_yield": 4.2, "tbill_as_of": "2025-11-28", "missing_series": []}, "missing_assets": []}
 
 
 if __name__ == "__main__":

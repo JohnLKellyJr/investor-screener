@@ -2,7 +2,7 @@
 
 A free-data screener for the US market that ranks stocks, ETFs, T-bills and gold the way legendary investors would. Each investor gets a **module**: a set of written, repeatable rules taken from their books, letters and interviews. The modules sit side by side on one leaderboard, and you can click into any module to see why each pick scored the way it did.
 
-> Status: **Buffett and Lynch modules built** (data pipeline, scoring and web pages). The other three modules are outlined. The daily run needs one GitHub secret, `SEC_USER_AGENT` (see [pipeline/README.md](pipeline/README.md)).
+> Status: **Buffett (classic and young), Lynch and Druckenmiller modules built** (data pipeline, scoring and web pages). Dalio and Camillo are outlined. The daily run needs one GitHub secret, `SEC_USER_AGENT` (see [pipeline/README.md](pipeline/README.md)).
 
 ## What it will look like
 
@@ -60,7 +60,7 @@ docs/       module specs
 
 1. ~~Buffett module end to end: SEC EDGAR pull, scoring, one leaderboard column and detail view~~ (done)
 2. ~~Lynch module: six categories, PEG pricing, story checks~~ (done)
-3. Druckenmiller + Soros flag, then Dalio (needs the FRED key)
+3. ~~Druckenmiller + Soros flag~~ (done, keyless FRED), then Dalio
 4. Camillo (experimental)
 5. Daily GitHub Actions run and GitHub Pages hosting (workflow added with the Buffett module)
 
