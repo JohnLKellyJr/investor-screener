@@ -159,15 +159,39 @@ details.sectors summary::-webkit-details-marker { display: none; }
 .col header.inv { display: flex; gap: 10px; align-items: center; }
 .col header.inv > div { min-width: 0; }
 
-/* Where the investors agree */
-.agree-row { grid-template-columns: repeat(5, minmax(180px, 1fr)); margin-bottom: 22px; overflow-x: auto; }
-@media (max-width: 900px) { .agree-row { grid-template-columns: repeat(5, 200px); } }
-.agree { padding: 14px; }
-.agree .nm { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 130px; }
-.agree ul { list-style: none; padding: 0; margin: 12px 0 0; display: grid; gap: 8px; }
-.agree li a { display: flex; align-items: center; gap: 8px; color: var(--ink); }
-.agree li a:hover { text-decoration: none; }
-.agree li .avatar { width: 28px; height: 28px; border-radius: 7px; font-size: 11px; }
+/* Where the investors agree: a vertical panel beside the market cards */
+.lb-layout { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 18px; align-items: start; }
+.lb-layout.solo { grid-template-columns: minmax(0, 1fr); }
+.lb-layout > * { min-width: 0; }
+.lb-main .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.lb-layout .board { grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); overflow: visible; }
+.lb-layout .agree-panel { position: sticky; top: 70px; }
+@media (max-width: 1000px) {
+  .lb-layout { grid-template-columns: minmax(0, 1fr); }
+  .lb-main .stats { grid-template-columns: 1fr; }
+  .lb-layout .agree-panel { position: static; order: -1; }
+  .lb-layout .board { grid-template-columns: repeat(5, 220px); overflow-x: auto; }
+}
+.agree-panel { background: #102a43; color: #e8eef5; border-radius: var(--radius); padding: 18px 18px 14px; box-shadow: 0 6px 20px rgba(16, 42, 67, .18); position: relative; overflow: hidden; }
+.agree-panel::before { content: ""; position: absolute; inset: 0 0 auto 0; height: 4px; background: linear-gradient(90deg, #1fd1b2, #ffb547, #ff7a59, #8b7cf6); }
+.agree-panel header h2 { color: #fff; margin: 8px 0 4px; font-size: 19px; }
+.agree-panel header p { margin: 0 0 12px; font-size: 13px; color: #a9bccf; }
+.agree-badge { display: inline-block; font-size: 11.5px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: #102a43; background: #ffd166; border-radius: 999px; padding: 3px 10px; }
+.agree-panel ol { list-style: none; margin: 0; padding: 0; }
+.agree-panel li { padding: 9px 0; border-top: 1px solid rgba(255,255,255,.1); }
+.agree-head { display: flex; align-items: center; gap: 10px; }
+.agree-head .logo { margin-right: 0; width: 22px; height: 22px; }
+.agree-rank { width: 24px; height: 24px; border-radius: 50%; background: #ffd166; color: #102a43; font-weight: 800; font-size: 13px; display: inline-flex; align-items: center; justify-content: center; flex: none; }
+.agree-name { display: flex; flex-direction: column; min-width: 0; flex: 1; }
+.agree-name b { color: #fff; }
+.agree-name .muted { color: #a9bccf; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.agree-count { font-size: 12px; font-weight: 700; color: #ffd166; border: 1px solid rgba(255,209,102,.5); border-radius: 999px; padding: 1px 8px; }
+.agree-views { display: flex; flex-wrap: wrap; gap: 6px 10px; margin: 6px 0 0 34px; }
+.agree-views a { display: flex; align-items: center; gap: 5px; }
+.agree-views .pill { font-size: 11px; padding: 1px 7px; }
+.agree-views a:hover { text-decoration: none; filter: brightness(1.1); }
+.agree-views .avatar { width: 20px; height: 20px; border-radius: 5px; font-size: 9px; }
+.agree-foot { font-size: 11.5px; color: #8fa6bd; margin: 8px 0 0; border-top: 1px solid rgba(255,255,255,.1); padding-top: 10px; }
 
 /* Classic / Young Buffett switch */
 .tabs { display: flex; gap: 8px; margin: 4px 0 18px; flex-wrap: wrap; }
