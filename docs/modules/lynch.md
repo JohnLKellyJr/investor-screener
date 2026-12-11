@@ -36,11 +36,13 @@ P/E = market value ÷ last-12-months net income. If that net income rose more th
 
 | Category | Main price measure | Ideal (Undervalued) | OK (Fairly priced) | Poor (Overpriced) |
 |---|---|---|---|---|
-| Slow grower, stalwart, fast grower | PEG, dividend-adjusted: P/E ÷ (EPS growth % + dividend yield %) | < 1 | 1–1.5 | > 1.5, or earnings not growing and no dividend |
-| Cyclical | Same PEG, but growth over 10 years (a whole cycle) | < 1 | 1–1.5 | > 1.5 |
+| Slow grower, stalwart, fast grower | PEG, dividend-adjusted: P/E ÷ (EPS growth % + dividend yield %) | < 0.75 | 0.75–1.5 | > 1.5, or earnings not growing and no dividend |
+| Cyclical | Same PEG, but growth over 10 years (a whole cycle) | < 0.75 | 0.75–1.5 | > 1.5 |
 | Turnaround | Market value ÷ 10-year median net income ("normal" earnings) | < 10× | 10–15× | > 15× |
 | Asset play | Market value ÷ tangible book value | < 1× | 1–1.5× | > 1.5× |
 
+- Banks and insurers: growth is also capped at their **sustainable growth rate**, return on equity × share of profit kept (3-year averages). A lender can't grow faster than its capital for long, and past growth often came from the 2020 recovery.
+- Undervalued needs a PEG under 0.75, between Lynch's "half the growth rate is very positive" (0.5) and "equal is fair" (1), so only clear bargains count.
 - Growth is the lower of the 5- and 10-year EPS growth rates (3-year averages at the ends if a year was a loss), capped at **25%** for the PEG: Lynch doubted faster growth could last.
 - Price is capped at **Fairly priced** when last-12-months earnings are more than 20% below the last annual report (a cheap PEG on shrinking earnings), and for cyclicals whose earnings are more than 1.6× their 10-year median (a low P/E at the peak is a trap).
 - Shown for reference: P/E against the company's own 10-year median P/E (Ideal < 0.9×, OK 0.9–1.25×, Poor > 1.25×), and a **Lynch fair value**: earnings × fair P/E, where fair P/E = growth + yield (in %), capped at 30. Cyclicals use the lower of recent and 10-year median earnings; turnarounds use 10-year median earnings × 15; asset plays use the larger of tangible book and net cash.
@@ -72,7 +74,7 @@ Each check is Ideal (1 point), OK (½) or Poor (0); the score is the average of 
 | Cash ÷ debt | turnarounds | cash covers debt | covers half | less |
 | Operating cash flow (3 years) | asset plays | positive | | negative |
 
-Story grade: **Strong** 70+, **Mixed** 45–69, **Weak** under 45.
+Story grade: **Strong** 80+, **Mixed** 55–79, **Weak** under 55.
 
 ## Step 4: verdict
 

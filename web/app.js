@@ -188,9 +188,43 @@
     app.innerHTML = `<h1>Leaderboard</h1>
       <p class="lede">Each column is one investor's rules applied to US stocks over $300M. Columns are never blended. Click a column or ticker for the reasoning.</p>
       ${d ? marketCards(d) : ""}
+      ${consensus(d, ly)}
       <div class="grid board">${cols}</div>
-      <p class="note">Buffett column: Wonderful companies (quality score 80+) that passed every knockout, best price first. Lynch column: strong stories (score 70+) that are undervalued or fairly priced, best story first; P/Es under 6 are left out until you check why they are so cheap.${state.hidden.size ? ` Hiding ${state.hidden.size} sector(s); change this on a module page.` : ""}</p>
+      <p class="note">Buffett column: Wonderful companies (quality score 80+) that passed every knockout, best price first. Lynch column: strong stories (score 80+) that are undervalued or fairly priced, best story first; P/Es under 6 are left out until you check why they are so cheap.${state.hidden.size ? ` Hiding ${state.hidden.size} sector(s); change this on a module page.` : ""}</p>
 `;
+  }
+
+  // Where the investors agree: stocks that one investor rates a buy and at least one other rates
+  // a buy or highly. Each investor's own verdict is shown; nothing is blended into one score.
+  function consensus(d, ly) {
+    if (!d || !ly) return "";
+    const views = {};
+    const add = (t, row, key, level, href, pill) => {
+      (views[t] = views[t] || { ticker: t, name: row.name, sector_group: row.sector_group, list: [] }).list.push({ key, level, href, pill, rank: row.verdict_rank });
+    };
+    d.companies.forEach((c) => {
+      const level = c.verdict_rank <= 2 ? 2 : c.verdict_rank === 3 ? 1 : 0;
+      if (level) add(c.ticker, c, "buffett", level, "#/buffett/" + encodeURIComponent(c.ticker), verdictPill(c.verdict));
+    });
+    ly.companies.forEach((c) => {
+      const level = c.too_cheap ? 0 : c.verdict_rank <= 2 ? 2 : c.verdict_rank <= 4 ? 1 : 0;
+      if (level) add(c.ticker, c, "lynch", level, "#/lynch/" + encodeURIComponent(c.ticker), lynchPill(c.verdict));
+    });
+    const top = Object.values(views)
+      .filter((v) => v.list.length >= 2 && v.list.some((x) => x.level === 2) && visible(v))
+      .sort((a, b) => b.list.filter((x) => x.level === 2).length - a.list.filter((x) => x.level === 2).length
+        || b.list.reduce((s, x) => s + x.level, 0) - a.list.reduce((s, x) => s + x.level, 0)
+        || a.list.reduce((s, x) => s + x.rank, 0) - b.list.reduce((s, x) => s + x.rank, 0)
+        || a.ticker.localeCompare(b.ticker))
+      .slice(0, 5);
+    if (!top.length) return "";
+    const cards = top.map((v) => `<div class="card agree">
+        <div class="co">${logo(v.ticker)}<div><b>${esc(v.ticker)}</b><div class="muted small nm">${esc(v.name)}</div></div></div>
+        <ul>${v.list.map((x) => `<li><a href="${x.href}">${avatar(x.key)}<span>${x.pill}</span></a></li>`).join("")}</ul>
+      </div>`).join("");
+    return `<h2>Where the investors agree</h2>
+      <p class="note" style="margin:-6px 0 12px">Stocks one investor rates a buy and another rates a buy or highly (Buffett: Watchlist; Lynch: Watchlist or Cheap, check the story). Each investor's own verdict is shown; nothing is averaged. Stocks rated a buy by more investors come first, then the strongest verdicts.</p>
+      <div class="grid agree-row">${cards}</div>`;
   }
 
   // ------------------------------------------------------------------ Buffett module view
@@ -306,7 +340,7 @@
 
   // ------------------------------------------------------------------ company detail
   async function renderDetail(ticker) {
-    await loadBuffett();
+    await Promise.all([loadBuffett(), loadLynch()]);
     const c = state.details[ticker] || (state.details[ticker] = await fetchJSON("buffett/" + encodeURIComponent(ticker) + ".json"));
     if (!c) {
       app.innerHTML = `<div class="crumbs"><a href="#/">Leaderboard</a> / <a href="#/buffett">Warren Buffett</a> / ${esc(ticker)}</div>
@@ -347,11 +381,12 @@
       <td class="num">${h.eps == null ? "–" : h.eps.toFixed(2)}</td><td class="num">${pct(h.gross_margin, 0)}</td>
       <td class="num">${pct(isFin ? h.roe : h.roic, 0)}</td><td class="num">${money(h.free_cash_flow)}</td><td class="num">${money(h.owner_earnings)}</td></tr>`).join("");
     const edgar = c.latest_10k_url || (c.cik ? `https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&CIK=${c.cik}&type=10-K` : null);
+    const ly = state.lynch && state.lynch.companies.find((x) => x.ticker === c.ticker);
 
     app.innerHTML = `<div class="crumbs"><a href="#/">Leaderboard</a> / <a href="#/buffett">Warren Buffett</a> / ${esc(c.ticker)}</div>
       <div class="head">
         <div><h1 class="co">${logo(c.ticker, true)}<span>${esc(c.name)} <span class="muted" style="font-weight:500">${esc(c.ticker)}</span></span></h1>
-          <div class="muted small">${esc(c.exchange)}${c.sector ? " · " + esc(c.sector) : ""} · ${c.years_of_data} years of SEC data · FY${c.latest_fiscal_year}${edgar ? ` · <a href="${esc(edgar)}" target="_blank" rel="noopener">${c.latest_10k_url ? "Latest 10-K (annual report)" : "10-K filings"}</a>` : ""}</div></div>
+          <div class="muted small">${esc(c.exchange)}${c.sector ? " · " + esc(c.sector) : ""} · ${c.years_of_data} years of SEC data · FY${c.latest_fiscal_year}${edgar ? ` · <a href="${esc(edgar)}" target="_blank" rel="noopener">${c.latest_10k_url ? "Latest 10-K (annual report)" : "10-K filings"}</a>` : ""}${ly ? ` · <a href="#/lynch/${encodeURIComponent(c.ticker)}">Lynch's view</a> ${lynchPill(ly.verdict)}` : ""}</div></div>
         <div style="text-align:right">${c.passed_knockouts ? verdictPill(c.verdict, "verdict") : `<span class="pill bad verdict">Knocked out</span>`}
           <div class="muted small" style="margin-top:6px">${price(c.price)} · ${money(c.market_cap)} market cap · ${fmtDate(c.price_as_of)}</div></div>
       </div>
@@ -413,7 +448,7 @@
     });
     let matrix = `<div class="h"></div>` + LPRICE.map((p) => `<div class="h">${p}</div>`).join("");
     STORY.forEach((q) => {
-      matrix += `<div class="h rh">${q} story${q === "Strong" ? " (70+)" : q === "Mixed" ? " (45–69)" : " (&lt;45)"}</div>`;
+      matrix += `<div class="h rh">${q} story${q === "Strong" ? " (80+)" : q === "Mixed" ? " (55–79)" : " (&lt;55)"}</div>`;
       LPRICE.forEach((p) => {
         const k = q + "|" + p;
         const v = LYNCH_VERDICT[k];
@@ -433,7 +468,7 @@
       <p class="lede">${esc(d.question)} Each stock is sorted into one of Lynch's six categories, checked with the tests he used for that kind of stock, and priced with the PEG ratio. <a href="https://github.com/JohnLKellyJr/investor-screener/blob/main/docs/modules/lynch.md" target="_blank" rel="noopener">Read the rules</a>.</p>
       <div class="grid stats">
         <div class="card stat"><div class="label">Stocks scored</div><div class="value">${d.companies.length}</div><div class="sub">Profitable over the last 12 months, 5+ years of data · ${esc((d.universe || {}).description || "")}</div></div>
-        <div class="card stat"><div class="label">Lynch buy candidates</div><div class="value">${(c.verdicts || {})["Lynch buy candidate"] || 0}</div><div class="sub">Strong story and PEG under 1</div></div>
+        <div class="card stat"><div class="label">Lynch buy candidates</div><div class="value">${(c.verdicts || {})["Lynch buy candidate"] || 0}</div><div class="sub">Strong story (80+) and PEG under 0.75</div></div>
         <div class="card stat"><div class="label">Fast growers</div><div class="value">${(c.categories || {})["Fast grower"] || 0}</div><div class="sub">Earnings up 15%+ a year for 5 years</div></div>
         <div class="card stat"><div class="label">Data updated</div><div class="value" style="font-size:20px">${fmtDate(d.generated_at)}</div><div class="sub">SEC EDGAR filings, end-of-day prices</div></div>
       </div>
@@ -557,14 +592,14 @@
     app.innerHTML = `${crumbs}
       <div class="head">
         <div><h1 class="co">${logo(c.ticker, true)}<span>${esc(c.name)} <span class="muted" style="font-weight:500">${esc(c.ticker)}</span></span></h1>
-          <div class="muted small">${esc(c.exchange)}${c.sector ? " · " + esc(c.sector) : ""} · ${c.years_of_data} years of SEC data · FY${c.latest_fiscal_year}${edgar ? ` · <a href="${esc(edgar)}" target="_blank" rel="noopener">${c.latest_10k_url ? "Latest 10-K (annual report)" : "10-K filings"}</a>` : ""}${buff ? ` · <a href="#/buffett/${encodeURIComponent(c.ticker)}">Buffett's view</a>` : ""}</div></div>
+          <div class="muted small">${esc(c.exchange)}${c.sector ? " · " + esc(c.sector) : ""} · ${c.years_of_data} years of SEC data · FY${c.latest_fiscal_year}${edgar ? ` · <a href="${esc(edgar)}" target="_blank" rel="noopener">${c.latest_10k_url ? "Latest 10-K (annual report)" : "10-K filings"}</a>` : ""}${buff ? ` · <a href="#/buffett/${encodeURIComponent(c.ticker)}">Buffett's view</a> ${buff.passed_knockouts ? verdictPill(buff.verdict) : '<span class="pill bad">Knocked out</span>'}` : ""}</div></div>
         <div style="text-align:right">${lynchPill(c.verdict, "verdict")}
           <div class="muted small" style="margin-top:6px">${price(c.price)} · ${money(c.market_cap)} market cap · ${fmtDate(c.price_as_of)}</div></div>
       </div>
       ${(c.warnings || []).map((w) => `<div class="warn">⚠ ${esc(w)}</div>`).join("")}
       <div class="grid stats">
         <div class="card stat"><div class="label">Lynch category</div><div class="value" style="font-size:22px">${esc(c.category)}</div><div class="sub">${esc(c.category_reason)}</div></div>
-        <div class="card stat"><div class="label">Story score</div><div class="value">${c.story_score.toFixed(0)} / 100</div><div class="sub">${esc(c.story_grade)} · 70+ is Strong</div></div>
+        <div class="card stat"><div class="label">Story score</div><div class="value">${c.story_score.toFixed(0)} / 100</div><div class="sub">${esc(c.story_grade)} · 80+ is Strong</div></div>
         <div class="card stat"><div class="label">${peg ? "PEG (dividend-adjusted)" : esc(main.label || "Price")}</div><div class="value">${peg ? num(c.peg_dividend_adjusted) : esc(main.display || "–")}</div>
           <div class="sub">${esc(c.price_rating || "Not priced")} · P/E ${num(c.pe, 1)}${peg ? ` ÷ (growth ${pct(c.growth_used)} + yield ${pct(c.dividend_yield)})` : ""}</div></div>
         <div class="card stat"><div class="label">Lynch fair value</div><div class="value">${money(c.fair_value)}</div>
