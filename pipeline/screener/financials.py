@@ -81,6 +81,7 @@ FIELDS: dict[str, tuple[str, list[str], str, str]] = {
     "lt_debt_current": ("us-gaap", ["LongTermDebtCurrent", "LongTermDebtAndCapitalLeaseObligationsCurrent"], "USD", INSTANT),
     "lt_debt_total": ("us-gaap", ["LongTermDebt"], "USD", INSTANT),
     "short_debt": ("us-gaap", ["ShortTermBorrowings", "CommercialPaper", "DebtCurrent"], "USD", INSTANT),
+    "inventory": ("us-gaap", ["InventoryNet", "InventoryGross", "RetailRelatedInventoryMerchandise"], "USD", INSTANT),
     "goodwill": ("us-gaap", ["Goodwill"], "USD", INSTANT),
     "intangibles": ("us-gaap", ["IntangibleAssetsNetExcludingGoodwill", "FiniteLivedIntangibleAssetsNet"], "USD", INSTANT),
     "shares_outstanding": ("us-gaap", ["CommonStockSharesOutstanding"], "shares", INSTANT),
@@ -235,7 +236,7 @@ def latest_shares_outstanding(facts: dict) -> tuple[float, str] | None:
 
 
 QUARTERLY_FORMS = ("10-Q", "10-Q/A")
-TTM_FIELDS = ("net_income", "dna", "capex", "sbc", "operating_cash_flow")
+TTM_FIELDS = ("net_income", "dna", "capex", "sbc", "operating_cash_flow", "revenue")
 
 
 def _ytd_facts(facts: dict, field: str) -> list[tuple[date, date, float, str]]:

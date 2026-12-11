@@ -6,7 +6,7 @@
   const DATA_BASES = ["data/", "../data/"];
   const MODULES = [
     { key: "buffett", name: "Warren Buffett", style: "Wonderful company at a fair price", live: true },
-    { key: "lynch", name: "Peter Lynch", style: "Growth at a reasonable price" },
+    { key: "lynch", name: "Peter Lynch", style: "Growth at a reasonable price", live: true },
     { key: "druckenmiller", name: "Stan Druckenmiller", style: "Top-down macro (+ Soros flag)" },
     { key: "dalio", name: "Ray Dalio", style: "All Weather regimes" },
     { key: "camillo", name: "Chris Camillo", style: "Social arbitrage (experimental)" },
@@ -23,7 +23,7 @@
   };
 
   const app = document.getElementById("app");
-  const state = { base: null, buffett: null, details: {}, filter: null, search: "", sort: null, koSearch: "",
+  const state = { base: null, buffett: null, lynch: null, lynchDetails: {}, lynchFilter: null, lynchCat: null, lynchSearch: "", lynchSort: null, details: {}, filter: null, search: "", sort: null, koSearch: "",
     hidden: new Set(JSON.parse(localStorage.getItem("hiddenSectors") || "[]")) };
   const visible = (c) => !state.hidden.has(c.sector_group || "Other");
   function saveHidden() { localStorage.setItem("hiddenSectors", JSON.stringify([...state.hidden])); }
@@ -89,6 +89,17 @@
     return d;
   }
 
+  async function loadLynch() {
+    if (state.lynch === null) state.lynch = (await fetchJSON("lynch.json")) || false;
+    const d = state.lynch || null;
+    if (d && d.demo) {
+      const banner = document.getElementById("banner");
+      banner.hidden = false;
+      banner.textContent = "Demo data: these are fictional companies, made up to preview the page. Real results appear after the daily pipeline runs.";
+    }
+    return d;
+  }
+
   function emptyState() {
     app.innerHTML = `<div class="card empty-state">
       <h2>No data yet</h2>
@@ -128,28 +139,36 @@
 
   // ------------------------------------------------------------------ leaderboard
   async function renderLeaderboard() {
-    const d = await loadBuffett();
-    if (!d) return emptyState();
-    const byTicker = Object.fromEntries(d.companies.map((c) => [c.ticker, c]));
+    const [d, ly] = await Promise.all([loadBuffett(), loadLynch()]);
+    if (!d && !ly) return emptyState();
     const cols = MODULES.map((m) => {
-      if (!m.live) {
-        return `<section class="card col soon"><header><span style="font-weight:650">${esc(m.name)}</span><div class="style">${esc(m.style)}</div></header>
-          <div class="empty">Coming soon</div></section>`;
+      const head = `<header><a href="#/${m.key}">${esc(m.name)}</a><div class="style">${esc(m.style)}</div></header>`;
+      if (m.key === "buffett" && d) {
+        const byTicker = Object.fromEntries(d.companies.map((c) => [c.ticker, c]));
+        const top = d.companies.filter((c) => c.verdict_rank <= 3 && visible(c)).slice(0, 10).map((c) => c.ticker);
+        const items = top.map((t, i) => {
+          const c = byTicker[t];
+          return `<li><a href="#/buffett/${encodeURIComponent(t)}"><span class="rank">${i + 1}</span>
+            ${logo(t)}<span><span class="tk">${esc(t)}</span> ${verdictPill(c.verdict)}<span class="nm">${esc(c.name)}</span></span></a></li>`;
+        }).join("");
+        return `<section class="card col">${head}
+          <ol>${items || `<li class="empty muted small" style="padding:16px">No wonderful companies passed today.</li>`}</ol></section>`;
       }
-      const top = d.companies.filter((c) => c.verdict_rank <= 3 && visible(c)).slice(0, 10).map((c) => c.ticker);
-      const items = top.map((t, i) => {
-        const c = byTicker[t];
-        return `<li><a href="#/buffett/${encodeURIComponent(t)}"><span class="rank">${i + 1}</span>
-          ${logo(t)}<span><span class="tk">${esc(t)}</span> ${verdictPill(c.verdict)}<span class="nm">${esc(c.name)}</span></span></a></li>`;
-      }).join("");
-      return `<section class="card col"><header><a href="#/buffett">${esc(m.name)}</a><div class="style">${esc(m.style)}</div></header>
-        <ol>${items || `<li class="empty muted small" style="padding:16px">No wonderful companies passed today.</li>`}</ol></section>`;
+      if (m.key === "lynch" && ly) {
+        const top = ly.companies.filter((c) => c.verdict_rank <= 2 && visible(c)).slice(0, 10);
+        const items = top.map((c, i) => `<li><a href="#/lynch/${encodeURIComponent(c.ticker)}"><span class="rank">${i + 1}</span>
+            ${logo(c.ticker)}<span><span class="tk">${esc(c.ticker)}</span> ${lynchPill(c.verdict)}<span class="nm">${esc(c.category)} · PEG ${pegText(c)}</span></span></a></li>`).join("");
+        return `<section class="card col">${head}
+          <ol>${items || `<li class="empty muted small" style="padding:16px">No strong stories at a reasonable price today.</li>`}</ol></section>`;
+      }
+      return `<section class="card col soon"><header><span style="font-weight:650">${esc(m.name)}</span><div class="style">${esc(m.style)}</div></header>
+          <div class="empty">${m.live ? "No data yet" : "Coming soon"}</div></section>`;
     }).join("");
     app.innerHTML = `<h1>Leaderboard</h1>
       <p class="lede">Each column is one investor's rules applied to US stocks over $300M. Columns are never blended. Click a column or ticker for the reasoning.</p>
-      ${marketCards(d)}
+      ${d ? marketCards(d) : ""}
       <div class="grid board">${cols}</div>
-      <p class="note">Buffett column: Wonderful companies (quality score 80+) that passed every knockout, best price first.${state.hidden.size ? ` Hiding ${state.hidden.size} sector(s); change this on the Buffett page.` : ""}</p>`;
+      <p class="note">Buffett column: Wonderful companies (quality score 80+) that passed every knockout, best price first. Lynch column: strong stories (score 70+) that are undervalued or fairly priced, lowest PEG first.${state.hidden.size ? ` Hiding ${state.hidden.size} sector(s); change this on a module page.` : ""}</p>`;
   }
 
   // ------------------------------------------------------------------ Buffett module view
@@ -283,7 +302,6 @@
         };
         const hit = (ex.companies || []).find((d) => d.ticker === ticker);
         if (hit) why.textContent = REASONS[hit.reason] || hit.reason;
-        else if ((ex.pre_filtered_loss_last_year || []).includes(ticker)) why.textContent = "Reported a loss last year, so it fails the “no loss in 5 years” rule.";
         else why.textContent = "Not listed on NYSE or Nasdaq as common stock in SEC's ticker list.";
       }
       return;
@@ -345,6 +363,208 @@
       </div>`;
   }
 
+  // ------------------------------------------------------------------ Peter Lynch module
+  const STORY = ["Strong", "Mixed", "Weak"];
+  const LPRICE = ["Undervalued", "Fairly priced", "Overpriced"];
+  const LYNCH_VERDICT = {
+    "Strong|Undervalued": "Lynch buy candidate", "Strong|Fairly priced": "Good stock, fair price", "Strong|Overpriced": "Watchlist",
+    "Mixed|Undervalued": "Cheap, check the story", "Mixed|Fairly priced": "Pass", "Mixed|Overpriced": "Avoid",
+    "Weak|Undervalued": "Value trap risk", "Weak|Fairly priced": "Avoid", "Weak|Overpriced": "Avoid",
+  };
+  const LYNCH_TONE = { "Lynch buy candidate": "good", "Good stock, fair price": "good", "Watchlist": "mid",
+    "Cheap, check the story": "mid", "Pass": "neutral", "Avoid": "bad", "Value trap risk": "bad" };
+  const LYNCH_CELL = { good: "t-good", mid: "t-watch", bad: "t-bad", neutral: "" };
+  const lynchPill = (v, cls = "") => (v ? `<span class="pill ${LYNCH_TONE[v] || "neutral"} ${cls}">${esc(v)}</span>` : `<span class="pill neutral ${cls}">Not priced</span>`);
+  const num = (x, d = 2) => (x == null ? "–" : x.toFixed(d));
+  const usesPeg = (c) => c.category !== "Turnaround" && c.category !== "Asset play";
+  const pegText = (c) => (usesPeg(c) ? num(c.peg_dividend_adjusted) : "n/a");
+
+  async function renderLynch(keepSectorsOpen) {
+    const d = await loadLynch();
+    if (!d) return emptyState();
+    const inCat = (c) => !state.lynchCat || c.category === state.lynchCat;
+    const cells = {};
+    d.companies.filter((c) => visible(c) && inCat(c)).forEach((c) => {
+      const k = c.story_grade + "|" + (c.price_rating || "");
+      cells[k] = (cells[k] || 0) + 1;
+    });
+    let matrix = `<div class="h"></div>` + LPRICE.map((p) => `<div class="h">${p}</div>`).join("");
+    STORY.forEach((q) => {
+      matrix += `<div class="h rh">${q} story${q === "Strong" ? " (70+)" : q === "Mixed" ? " (45–69)" : " (&lt;45)"}</div>`;
+      LPRICE.forEach((p) => {
+        const k = q + "|" + p;
+        const v = LYNCH_VERDICT[k];
+        matrix += `<button class="cell ${LYNCH_CELL[LYNCH_TONE[v]] || ""} ${state.lynchFilter === k ? "sel" : ""}" data-cell="${esc(k)}">
+          <div class="v">${esc(v)}</div><div class="n">${cells[k] || 0}</div></button>`;
+      });
+    });
+    const catCounts = {};
+    d.companies.filter(visible).forEach((c) => { catCounts[c.category] = (catCounts[c.category] || 0) + 1; });
+    const chips = [`<button class="chip ${state.lynchCat ? "" : "sel"}" data-cat="">All <span>${d.companies.filter(visible).length}</span></button>`]
+      .concat((d.categories || []).map((c) => `<button class="chip ${state.lynchCat === c ? "sel" : ""}" data-cat="${esc(c)}">${esc(c)} <span>${catCounts[c] || 0}</span></button>`)).join("");
+    const blurb = state.lynchCat && d.category_blurbs ? `<p class="note" style="margin:-4px 0 16px">${esc(d.category_blurbs[state.lynchCat])}</p>` : "";
+    const c = d.counts || {};
+
+    app.innerHTML = `<div class="crumbs"><a href="#/">Leaderboard</a> / Peter Lynch</div>
+      <h1>Peter Lynch</h1>
+      <p class="lede">${esc(d.question)} Each stock is sorted into one of Lynch's six categories, checked with the tests he used for that kind of stock, and priced with the PEG ratio. <a href="https://github.com/JohnLKellyJr/investor-screener/blob/main/docs/modules/lynch.md" target="_blank" rel="noopener">Read the rules</a>.</p>
+      <div class="grid stats">
+        <div class="card stat"><div class="label">Stocks scored</div><div class="value">${d.companies.length}</div><div class="sub">Profitable over the last 12 months, 5+ years of data · ${esc((d.universe || {}).description || "")}</div></div>
+        <div class="card stat"><div class="label">Lynch buy candidates</div><div class="value">${(c.verdicts || {})["Lynch buy candidate"] || 0}</div><div class="sub">Strong story and PEG under 1</div></div>
+        <div class="card stat"><div class="label">Fast growers</div><div class="value">${(c.categories || {})["Fast grower"] || 0}</div><div class="sub">Earnings up 15%+ a year for 5 years</div></div>
+        <div class="card stat"><div class="label">Data updated</div><div class="value" style="font-size:20px">${fmtDate(d.generated_at)}</div><div class="sub">SEC EDGAR filings, end-of-day prices</div></div>
+      </div>
+      <h2>Categories</h2>
+      <div class="chips">${chips}</div>
+      ${blurb}
+      <h2>Story and price</h2>
+      <div class="matrix">${matrix}</div>
+      <div class="card section">
+        <div class="toolbar">
+          <input id="q" type="search" placeholder="Search ticker or name" value="${esc(state.lynchSearch)}">
+          ${sectorPicker(d)}
+          ${state.lynchFilter ? `<button id="clear" class="pill neutral" style="border:0;cursor:pointer">${esc(LYNCH_VERDICT[state.lynchFilter])} ✕</button>` : ""}
+          <span class="muted small" id="count"></span>
+        </div>
+        <div class="table-wrap"><table id="tbl"><thead><tr>
+          <th>#</th><th class="sortable" data-sort="ticker">Company</th><th class="sortable" data-sort="category">Category</th><th>Verdict</th>
+          <th class="sortable num" data-sort="story_score">Story</th>
+          <th class="sortable num" data-sort="peg_dividend_adjusted" title="P/E ÷ (EPS growth + dividend yield)">PEG</th>
+          <th class="sortable num" data-sort="pe">P/E</th>
+          <th class="sortable num" data-sort="growth_5y">EPS growth (5y)</th>
+          <th class="sortable num" data-sort="dividend_yield">Yield</th>
+          <th class="sortable num" data-sort="market_cap">Market cap</th></tr></thead><tbody></tbody></table></div>
+        <p class="note">PEG here is dividend-adjusted, Lynch's refinement for dividend payers: P/E ÷ (EPS growth % + dividend yield %). Turnarounds and asset plays are priced on recovery earnings or assets instead, so their PEG shows n/a.</p>
+      </div>`;
+
+    app.querySelectorAll(".cell").forEach((b) => b.addEventListener("click", () => {
+      state.lynchFilter = state.lynchFilter === b.dataset.cell ? null : b.dataset.cell;
+      renderLynch();
+    }));
+    app.querySelectorAll(".chip").forEach((b) => b.addEventListener("click", () => {
+      state.lynchCat = b.dataset.cat || null;
+      renderLynch();
+    }));
+    const clear = document.getElementById("clear");
+    if (clear) clear.addEventListener("click", () => { state.lynchFilter = null; renderLynch(); });
+    document.getElementById("q").addEventListener("input", (e) => { state.lynchSearch = e.target.value; fillLynch(d); });
+    app.querySelectorAll("th.sortable").forEach((th) => th.addEventListener("click", () => {
+      const key = th.dataset.sort;
+      const asc = key === "ticker" || key === "category" || key === "peg_dividend_adjusted" || key === "pe";
+      state.lynchSort = state.lynchSort && state.lynchSort.key === key ? { key, dir: -state.lynchSort.dir } : { key, dir: asc ? 1 : -1 };
+      fillLynch(d);
+    }));
+    wireSectorPicker((open) => { renderLynch(open); });
+    if (keepSectorsOpen) { const det = app.querySelector("details.sectors"); if (det) det.open = true; }
+    fillLynch(d);
+  }
+
+  function fillLynch(d) {
+    let rows = d.companies.filter((c) => matches(c, state.lynchSearch) && visible(c) && (!state.lynchCat || c.category === state.lynchCat));
+    if (state.lynchFilter) rows = rows.filter((c) => c.story_grade + "|" + (c.price_rating || "") === state.lynchFilter);
+    if (state.lynchSort) {
+      const { key, dir } = state.lynchSort;
+      const val = (c) => (key === "peg_dividend_adjusted" && !usesPeg(c) ? null : c[key]);
+      rows = rows.slice().sort((a, b) => {
+        const x = val(a), y = val(b);
+        if (x == null) return 1;
+        if (y == null) return -1;
+        return (x > y ? 1 : x < y ? -1 : 0) * dir;
+      });
+    }
+    document.getElementById("count").textContent = `${rows.length} of ${d.companies.length} companies`;
+    const tb = document.querySelector("#tbl tbody");
+    tb.innerHTML = rows.map((c, i) => `<tr class="link" data-t="${esc(c.ticker)}">
+      <td class="muted small">${i + 1}</td>
+      <td><div class="co">${logo(c.ticker)}<div><b>${esc(c.ticker)}</b> <span class="muted small">${esc(c.name)}</span><div class="muted small">${esc(c.sector_group || "")}</div></div></div></td>
+      <td class="small">${esc(c.category)}</td>
+      <td>${lynchPill(c.verdict)}${c.recent_earnings_falling ? ' <span class="pill mid" title="Net income over the last 12 months is well below the last annual report">Earnings falling</span>' : ""}${c.share_count_changed ? ' <span class="pill mid" title="Share count changed a lot since the last annual report (merger or spin-off?)">Merger/spin-off?</span>' : ""}</td>
+      <td class="num">${c.story_score.toFixed(0)}<span class="bar"><i style="width:${Math.max(0, Math.min(100, c.story_score))}%"></i></span></td>
+      <td class="num">${pegText(c)}</td>
+      <td class="num">${num(c.pe, 1)}</td>
+      <td class="num">${pct(c.growth_5y)}</td>
+      <td class="num">${pct(c.dividend_yield)}</td>
+      <td class="num">${money(c.market_cap)}</td></tr>`).join("") || `<tr><td colspan="10" class="muted">No companies match.</td></tr>`;
+    tb.querySelectorAll("tr.link").forEach((tr) => tr.addEventListener("click", () => { location.hash = "#/lynch/" + encodeURIComponent(tr.dataset.t); }));
+  }
+
+  async function renderLynchDetail(ticker) {
+    await Promise.all([loadLynch(), loadBuffett()]);
+    const c = state.lynchDetails[ticker] || (state.lynchDetails[ticker] = await fetchJSON("lynch/" + encodeURIComponent(ticker) + ".json"));
+    const crumbs = `<div class="crumbs"><a href="#/">Leaderboard</a> / <a href="#/lynch">Peter Lynch</a> / ${esc(ticker)}</div>`;
+    if (!c) {
+      app.innerHTML = `${crumbs}<div class="card empty-state"><h2>${esc(ticker)} is not in today's Lynch results</h2>
+        <p class="muted" id="why">It may be under $300M, losing money over the last 12 months, a REIT, or missing price data.</p></div>`;
+      const ex = state.lynchExcluded || (state.lynchExcluded = await fetchJSON("lynch_excluded.json"));
+      const why = document.getElementById("why");
+      if (ex && why) {
+        const REASONS = {
+          no_10k: "No 10-K annual data in SEC filings (often a foreign company filing 20-F reports, or a fund).",
+          excluded_type: "Excluded: REITs and SPACs are not scored (their earnings per share don't mean what they do for other companies).",
+          too_short: "Fewer than 5 years of annual data, so there is no growth rate to judge.",
+          losing_money: "Lost money over the last 12 months, so there is no P/E or PEG. Lynch's turnarounds are scored once they are profitable again.",
+          no_price: "No price data was available today.",
+          below_min_cap: "Market cap is under $300M.",
+          skipped_time_budget: "Not reached before today's run hit its time limit.",
+        };
+        const hit = (ex.companies || []).find((x) => x.ticker === ticker);
+        why.textContent = hit ? (REASONS[hit.reason] || hit.reason) : "Not listed on NYSE or Nasdaq as common stock in SEC's ticker list.";
+      }
+      return;
+    }
+    const groups = [];
+    c.metrics.forEach((m) => { if (!groups.includes(m.category)) groups.push(m.category); });
+    const metricRows = groups.map((g) => `<tr class="cat"><td colspan="4">${esc(g)}${g === "Price" ? " (sets the price rating, not the story score)" : ""}</td></tr>` +
+      c.metrics.filter((m) => m.category === g).map((m) => `<tr>
+        <td>${esc(m.label)}${m.note ? `<div class="note">${esc(m.note)}</div>` : ""}</td>
+        <td class="num">${esc(m.display)}</td><td>${ratingPill(m.rating)}</td><td class="rule">${esc(m.rule)}</td></tr>`).join("")).join("");
+    const hist = c.history.map((h) => `<tr><td>${h.fy}</td><td class="num">${money(h.revenue)}</td><td class="num">${money(h.net_income)}</td>
+      <td class="num">${h.eps == null ? "–" : h.eps.toFixed(2)}</td><td class="num">${pct(h.eps_growth, 0)}</td>
+      <td class="num">${money(h.inventory)}</td><td class="num">${num(h.debt_to_equity)}</td><td class="num">${money(h.net_cash)}</td><td class="num">${money(h.dividends)}</td></tr>`).join("");
+    const manual = c.manual_checklist.map((m) => {
+      const no = m.answer === false || String(m.answer).toLowerCase() === "no";
+      return `<li><span class="mark ${m.answer == null ? "" : no ? "fail" : "pass"}">${m.answer == null ? "?" : no ? "✕" : "✓"}</span>
+        <div>${esc(m.question)}${m.answer != null && m.answer !== true && m.answer !== false ? ` <span class="muted small">(${esc(m.answer)})</span>` : ""}</div></li>`;
+    }).join("");
+    const edgar = c.latest_10k_url || (c.cik ? `https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&CIK=${c.cik}&type=10-K` : null);
+    const buff = state.buffett && state.buffett.companies.concat(state.buffett.knocked_out || []).find((x) => x.ticker === c.ticker);
+    const peg = usesPeg(c);
+    const main = c.metrics[0] || {};
+
+    app.innerHTML = `${crumbs}
+      <div class="head">
+        <div><h1 class="co">${logo(c.ticker, true)}<span>${esc(c.name)} <span class="muted" style="font-weight:500">${esc(c.ticker)}</span></span></h1>
+          <div class="muted small">${esc(c.exchange)}${c.sector ? " · " + esc(c.sector) : ""} · ${c.years_of_data} years of SEC data · FY${c.latest_fiscal_year}${edgar ? ` · <a href="${esc(edgar)}" target="_blank" rel="noopener">${c.latest_10k_url ? "Latest 10-K (annual report)" : "10-K filings"}</a>` : ""}${buff ? ` · <a href="#/buffett/${encodeURIComponent(c.ticker)}">Buffett's view</a>` : ""}</div></div>
+        <div style="text-align:right">${lynchPill(c.verdict, "verdict")}
+          <div class="muted small" style="margin-top:6px">${price(c.price)} · ${money(c.market_cap)} market cap · ${fmtDate(c.price_as_of)}</div></div>
+      </div>
+      ${(c.warnings || []).map((w) => `<div class="warn">⚠ ${esc(w)}</div>`).join("")}
+      <div class="grid stats">
+        <div class="card stat"><div class="label">Lynch category</div><div class="value" style="font-size:22px">${esc(c.category)}</div><div class="sub">${esc(c.category_reason)}</div></div>
+        <div class="card stat"><div class="label">Story score</div><div class="value">${c.story_score.toFixed(0)} / 100</div><div class="sub">${esc(c.story_grade)} · 70+ is Strong</div></div>
+        <div class="card stat"><div class="label">${peg ? "PEG (dividend-adjusted)" : esc(main.label || "Price")}</div><div class="value">${peg ? num(c.peg_dividend_adjusted) : esc(main.display || "–")}</div>
+          <div class="sub">${esc(c.price_rating || "Not priced")} · P/E ${num(c.pe, 1)}${peg ? ` ÷ (growth ${pct(c.growth_used)} + yield ${pct(c.dividend_yield)})` : ""}</div></div>
+        <div class="card stat"><div class="label">Lynch fair value</div><div class="value">${money(c.fair_value)}</div>
+          <div class="sub">${c.upside == null ? "" : (c.upside >= 0 ? "+" : "") + pct(c.upside, 0) + " vs market value · "}${esc(c.fair_value_rule || "")}</div></div>
+      </div>
+      <div class="card section"><h2>What kind of stock is it?</h2>
+        <p style="margin:0 0 6px"><b>${esc(c.category)}.</b> ${esc(c.category_blurb)}</p>
+        <p class="note">Why: ${esc(c.category_reason)} EPS growth per year: ${pct(c.growth_3y)} (3 years), ${pct(c.growth_5y)} (5 years), ${pct(c.growth_10y)} (10 years).</p>
+      </div>
+      <div class="card section"><h2>Lynch's checks for a ${esc(c.category.toLowerCase())}</h2>
+        <div class="table-wrap"><table class="metrics"><thead><tr><th>Check</th><th class="num">Value</th><th>Rating</th><th>Rule</th></tr></thead><tbody>${metricRows}</tbody></table></div>
+      </div>
+      <div class="card section"><h2>History</h2>
+        <div class="table-wrap"><table><thead><tr><th>FY</th><th class="num">Revenue</th><th class="num">Net income</th><th class="num">EPS</th><th class="num">EPS growth</th>
+        <th class="num">Inventory</th><th class="num">Debt ÷ equity</th><th class="num">Net cash</th><th class="num">Dividends</th></tr></thead><tbody>${hist}</tbody></table></div>
+      </div>
+      <div class="grid two section">
+        <div class="card"><h2>Manual checklist</h2><p class="note" style="margin-top:-6px">The screen can't judge these. Answer them in <code>config/lynch_overrides.yaml</code>; a "no" lowers the story grade one step.</p><ul class="checks">${manual}</ul></div>
+        <div class="card"><h2>Notes</h2>${(c.notes || []).length ? c.notes.map((n) => `<p class="note">${esc(n)}</p>`).join("") : '<p class="muted small">No data warnings.</p>'}
+          <p class="note">P/E uses the last 12 months of net income from the latest 10-Q where available. Prices: ${esc(c.price_source || "–")}. Financials: SEC EDGAR XBRL.</p></div>
+      </div>`;
+  }
+
   // ------------------------------------------------------------------ router
   async function route() {
     const r = (location.hash || "#/").slice(2);
@@ -353,6 +573,8 @@
     const parts = r.split("/").filter(Boolean);
     if (parts[0] === "buffett" && parts[1]) return renderDetail(decodeURIComponent(parts[1]).toUpperCase());
     if (parts[0] === "buffett") return renderModule();
+    if (parts[0] === "lynch" && parts[1]) { return renderLynchDetail(decodeURIComponent(parts[1]).toUpperCase()); }
+    if (parts[0] === "lynch") return renderLynch();
     return renderLeaderboard();
   }
   window.addEventListener("hashchange", route);
