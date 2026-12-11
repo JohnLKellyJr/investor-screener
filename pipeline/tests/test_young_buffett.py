@@ -1,0 +1,62 @@
+import pytest
+
+from screener import young_buffett as yb
+from screener.financials import _derive
+
+
+def row(fy, ni=10.0, rev=100.0, ca=200.0, cl=50.0, tl=80.0, eq=300.0, ltd=0.0, fcf=8.0, shares=10.0):
+    return {"fy": fy, "fy_end": f"{fy}-12-31", "net_income": ni, "revenue": rev, "current_assets": ca,
+            "current_liabilities": cl, "total_liabilities": tl, "equity": eq, "long_term_debt": ltd,
+            "free_cash_flow": fcf, "shares_diluted": shares, "goodwill": 0, "intangibles": 0}
+
+
+def inputs(rows, mcap, ttm=None, **kw):
+    return yb.Inputs(ticker="TINY", name="Tiny Co", kind="company", rows=rows, price=1.0, price_as_of="2026-12-10",
+                     market_cap=mcap, ttm=ttm, **kw)
+
+
+def test_net_net_bargain():
+    rows = [row(2016 + i) for i in range(10)]          # NCAV = 200 - 80 = 120
+    res = yb.evaluate(inputs(rows, mcap=70))           # 0.58× NCAV, P/E 7
+    assert res["net_net"] and res["verdict"] == "Net-net bargain"
+    assert res["price_to_ncav"] == pytest.approx(70 / 120)
+    assert not res["flags"]
+
+
+def test_graham_bargain_without_net_net():
+    rows = [row(2016 + i) for i in range(10)]
+    res = yb.evaluate(inputs(rows, mcap=200))          # 1.67× NCAV, P/E 20 -> not cheap on earnings
+    assert res["verdict"] in ("Cheap enough to watch", "Not a bargain")
+    rows = [row(2016 + i, ni=30.0) for i in range(10)]
+    res = yb.evaluate(inputs(rows, mcap=200))          # P/E 6.7, P/TB 0.67
+    assert res["verdict"] == "Graham bargain"
+
+
+def test_traps_are_flagged_and_demote():
+    rows = [row(2016 + i) for i in range(10)]
+    rows[-3:] = [row(2023, rev=80, fcf=-5), row(2024, rev=60, fcf=-5, shares=12), row(2025, ni=-5, rev=50, fcf=-5, shares=13)]
+    res = yb.evaluate(inputs(rows, mcap=60))
+    names = [f.split(":")[0] for f in res["flags"]]
+    assert {"Shrinking sales", "Losing money", "Burning cash", "Diluting shareholders"} <= set(names)
+    assert res["verdict"] == "Cheap, check the traps"
+
+
+def test_eligibility():
+    assert yb.eligibility([1] * 5, "bank") == "excluded_type"
+    assert yb.eligibility([1] * 4, "company") == "too_short"
+    assert yb.eligibility([1] * 5, "company") is None
+
+
+def test_total_liabilities_derived_from_assets_minus_equity():
+    keys = ["eps_diluted", "net_income", "shares_diluted", "gross_profit", "revenue", "cost_of_revenue",
+            "lt_debt_total", "lt_debt_noncurrent", "lt_debt_current", "short_debt", "operating_cash_flow", "capex"]
+    r = {k: None for k in keys}
+    r.update({"_filed": {}, "total_assets": 500.0, "equity_incl_nci": 320.0, "liabilities_reported": None})
+    _derive([r])
+    assert r["total_liabilities"] == 180.0
+
+
+def test_summary_and_sort():
+    a = yb.summary_row({**yb.evaluate(inputs([row(2016 + i) for i in range(10)], mcap=70)), "sector_group": "Industrials"})
+    b = yb.summary_row(yb.evaluate(inputs([row(2016 + i) for i in range(10)], mcap=300)))
+    assert sorted([b, a], key=yb.sort_key)[0]["ticker"] == a["ticker"] and a["flag_count"] == 0

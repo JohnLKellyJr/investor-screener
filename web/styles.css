@@ -168,3 +168,12 @@ details.sectors summary::-webkit-details-marker { display: none; }
 .agree li a { display: flex; align-items: center; gap: 8px; color: var(--ink); }
 .agree li a:hover { text-decoration: none; }
 .agree li .avatar { width: 28px; height: 28px; border-radius: 7px; font-size: 11px; }
+
+/* Classic / Young Buffett switch */
+.tabs { display: flex; gap: 8px; margin: 4px 0 18px; flex-wrap: wrap; }
+.tabs a { padding: 8px 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--card); color: var(--ink); font-weight: 600; font-size: 14px; }
+.tabs a span { display: block; font-weight: 400; font-size: 12px; color: var(--muted); }
+.tabs a.sel { border-color: var(--ink); box-shadow: inset 0 0 0 1px var(--ink); }
+.tabs a:hover { text-decoration: none; }
+.playbook ul { margin: 0; padding-left: 18px; }
+.playbook li { margin: 6px 0; }

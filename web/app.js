@@ -7,6 +7,8 @@
   const MODULES = [
     { key: "buffett", name: "Warren Buffett", style: "Wonderful company at a fair price", live: true,
       photoFile: "img/investors/buffett.jpg", color: "#1fd1b2" },
+    { key: "young", name: "Young Buffett", style: "1956–69: cheap, small, overlooked", live: true,
+      photoFile: "img/investors/buffett.jpg", color: "#3aa0ff", href: "young-buffett" },
     { key: "lynch", name: "Peter Lynch", style: "Growth at a reasonable price", live: true, photoFile: "img/investors/lynch.jpg", color: "#ffb547" },
     { key: "druckenmiller", name: "Stan Druckenmiller", style: "Top-down macro (+ Soros flag)", color: "#ff7a59" },
     { key: "dalio", name: "Ray Dalio", style: "All Weather regimes", color: "#8b7cf6" },
@@ -160,10 +162,10 @@
 
   // ------------------------------------------------------------------ leaderboard
   async function renderLeaderboard() {
-    const [d, ly] = await Promise.all([loadBuffett(), loadLynch()]);
+    const [d, ly, yb] = await Promise.all([loadBuffett(), loadLynch(), loadYoung()]);
     if (!d && !ly) return emptyState();
     const cols = MODULES.map((m) => {
-      const head = `<header class="inv">${avatar(m.key)}<div><a href="#/${m.key}">${esc(m.name)}</a><div class="style">${esc(m.style)}</div></div></header>`;
+      const head = `<header class="inv">${avatar(m.key)}<div><a href="#/${m.href || m.key}">${esc(m.name)}</a><div class="style">${esc(m.style)}</div></div></header>`;
       if (m.key === "buffett" && d) {
         const byTicker = Object.fromEntries(d.companies.map((c) => [c.ticker, c]));
         const top = d.companies.filter((c) => c.verdict_rank <= 3 && visible(c)).slice(0, 10).map((c) => c.ticker);
@@ -174,6 +176,13 @@
         }).join("");
         return `<section class="card col">${head}
           <ol>${items || `<li class="empty muted small" style="padding:16px">No wonderful companies passed today.</li>`}</ol></section>`;
+      }
+      if (m.key === "young" && yb) {
+        const top = yb.companies.filter((c) => c.verdict_rank <= 2 && visible(c)).slice(0, 10);
+        const items = top.map((c, i) => `<li><a href="#/young-buffett/${encodeURIComponent(c.ticker)}"><span class="rank">${i + 1}</span>
+            ${logo(c.ticker)}<span><span class="tk">${esc(c.ticker)}</span> ${youngPill(c.verdict)}<span class="nm">${c.net_net ? "Net-net · " : ""}P/E ${num(c.pe, 1)} · ${money(c.market_cap)}</span></span></a></li>`).join("");
+        return `<section class="card col">${head}
+          <ol>${items || `<li class="empty muted small" style="padding:16px">No bargains without trap flags today.</li>`}</ol></section>`;
       }
       if (m.key === "lynch" && ly) {
         const top = ly.companies.filter((c) => c.verdict_rank <= 2 && !c.too_cheap && visible(c)).slice(0, 10);
@@ -186,11 +195,11 @@
           <div class="empty">${m.live ? "No data yet" : "Coming soon"}</div></section>`;
     }).join("");
     app.innerHTML = `<h1>Leaderboard</h1>
-      <p class="lede">Each column is one investor's rules applied to US stocks over $300M. Columns are never blended. Click a column or ticker for the reasoning.</p>
+      <p class="lede">Each column is one investor's rules applied to US stocks over $300M ($50M for Young Buffett). Columns are never blended. Click a column or ticker for the reasoning.</p>
       ${d ? marketCards(d) : ""}
       ${consensus(d, ly)}
       <div class="grid board">${cols}</div>
-      <p class="note">Buffett column: Wonderful companies (quality score 80+) that passed every knockout, best price first. Lynch column: strong stories (score 80+) that are undervalued or fairly priced, best story first; P/Es under 6 are left out until you check why they are so cheap.${state.hidden.size ? ` Hiding ${state.hidden.size} sector(s); change this on a module page.` : ""}</p>
+      <p class="note">Buffett column: Wonderful companies (quality score 80+) that passed every knockout, best price first. Young Buffett column: net-nets and Graham bargains with at most one trap flag, from US stocks over $50M. Lynch column: strong stories (score 80+) that are undervalued or fairly priced, best story first; P/Es under 6 are left out until you check why they are so cheap.${state.hidden.size ? ` Hiding ${state.hidden.size} sector(s); change this on a module page.` : ""}</p>
 `;
   }
 
@@ -250,7 +259,7 @@
       });
     });
 
-    app.innerHTML = `<div class="crumbs"><a href="#/">Leaderboard</a> / Warren Buffett</div>
+    app.innerHTML = `<div class="crumbs"><a href="#/">Leaderboard</a> / Warren Buffett</div>${buffettTabs("classic")}
       <h1 class="co">${avatar("buffett", true)}<span>Warren Buffett</span></h1>
       <p class="lede">${esc(d.question)} Quality and price are scored separately, then combined in the matrix. The list ranks quality first and price second. <a href="https://github.com/JohnLKellyJr/investor-screener/blob/main/docs/modules/buffett.md" target="_blank" rel="noopener">Read the rules</a>.</p>
       ${marketCards(d)}
@@ -623,6 +632,168 @@
       </div>`;
   }
 
+  // ------------------------------------------------------------------ Young Buffett (1956–69)
+  const YOUNG_TONE = { "Net-net bargain": "good", "Graham bargain": "good", "Cheap, check the traps": "mid",
+    "Cheap enough to watch": "neutral", "Not a bargain": "bad" };
+  const youngPill = (v, cls = "") => `<span class="pill ${YOUNG_TONE[v] || "neutral"} ${cls}">${esc(v || "–")}</span>`;
+  const buffettTabs = (active) => `<div class="tabs">
+      <a href="#/buffett" class="${active === "classic" ? "sel" : ""}">Classic Buffett <span>wonderful company, fair price</span></a>
+      <a href="#/young-buffett" class="${active === "young" ? "sel" : ""}">Young Buffett (1956–69) <span>cheap, small, overlooked</span></a></div>`;
+
+  async function loadYoung() {
+    if (state.young === undefined) state.young = (await fetchJSON("young_buffett.json")) || null;
+    return state.young;
+  }
+
+  async function renderYoung(keepSectorsOpen) {
+    const d = await loadYoung();
+    const crumbs = `<div class="crumbs"><a href="#/">Leaderboard</a> / Young Buffett</div>`;
+    if (!d) {
+      app.innerHTML = `${crumbs}${buffettTabs("young")}<div class="card empty-state"><h2>No Young Buffett data yet</h2>
+        <p class="muted">It appears after the next pipeline run (click "Run workflow" in GitHub Actions).</p></div>`;
+      return;
+    }
+    const counts = {};
+    d.companies.filter(visible).forEach((c) => { counts[c.verdict] = (counts[c.verdict] || 0) + 1; });
+    const order = d.verdict_order || Object.keys(YOUNG_TONE);
+    const chips = [`<button class="chip ${state.youngFilter ? "" : "sel"}" data-v="">All <span>${d.companies.filter(visible).length}</span></button>`]
+      .concat(order.map((v) => `<button class="chip ${state.youngFilter === v ? "sel" : ""}" data-v="${esc(v)}">${esc(v)} <span>${counts[v] || 0}</span></button>`)).join("");
+    const c = d.counts || {};
+    app.innerHTML = `${crumbs}${buffettTabs("young")}
+      <h1 class="co">${avatar("young", true)}<span>Young Buffett <span class="muted" style="font-weight:500">1956–69 partnership years</span></span></h1>
+      <p class="lede">${esc(d.question)} With small sums, Buffett earned about 30% a year buying stocks Benjamin Graham would call bargains: below the value of their net current assets, cheap on earnings and book, and too small for big funds to notice. This list doesn't ask whether the business is wonderful (that's the classic tab). It asks whether the price is low enough that an ordinary business still pays, and flags the usual value traps. <a href="https://github.com/JohnLKellyJr/investor-screener/blob/main/docs/modules/young_buffett.md" target="_blank" rel="noopener">Read the rules</a>.</p>
+      <div class="grid stats">
+        <div class="card stat"><div class="label">Stocks scored</div><div class="value">${d.companies.length}</div><div class="sub">${esc((d.universe || {}).description || "")}</div></div>
+        <div class="card stat"><div class="label">Net-nets</div><div class="value">${c.net_nets ?? 0}</div><div class="sub">Priced below two-thirds of current assets minus all liabilities</div></div>
+        <div class="card stat"><div class="label">Bargains with no trap flags</div><div class="value">${((c.verdicts || {})["Net-net bargain"] || 0) + ((c.verdicts || {})["Graham bargain"] || 0)}</div><div class="sub">Net-net bargains plus Graham bargains</div></div>
+        <div class="card stat"><div class="label">Data updated</div><div class="value" style="font-size:20px">${fmtDate(d.generated_at)}</div><div class="sub">SEC EDGAR filings, end-of-day prices</div></div>
+      </div>
+      <div class="card section playbook"><h2>How young Buffett used a list like this</h2><ul>
+        <li><b>Net-nets were bought as a basket.</b> Graham held many at once because some turn out to be traps; the cheap ones as a group still paid.</li>
+        <li><b>His best ideas got big bets.</b> He put 25–40% of the partnership into a single stock when he was sure (American Express in 1964).</li>
+        <li><b>He looked for a catalyst</b> that would close the gap: a buyback, a sale, a liquidation, or his own push as a shareholder (Dempster Mill).</li>
+        <li><b>Smaller stocks trade thinly.</b> Check daily volume before buying, and expect bigger price swings than in the classic list.</li></ul></div>
+      <h2>Verdicts</h2>
+      <div class="chips">${chips}</div>
+      <div class="card section">
+        <div class="toolbar">
+          <input id="q" type="search" placeholder="Search ticker or name" value="${esc(state.youngSearch || "")}">
+          ${sectorPicker(d)}
+          <span class="muted small" id="count"></span>
+        </div>
+        <div class="table-wrap"><table id="tbl"><thead><tr>
+          <th>#</th><th class="sortable" data-sort="ticker">Company</th><th>Verdict</th>
+          <th class="sortable num" data-sort="score">Bargain score</th>
+          <th class="sortable num" data-sort="price_to_ncav" title="Market cap ÷ (current assets − all liabilities)">Price ÷ NCAV</th>
+          <th class="sortable num" data-sort="pe">P/E</th>
+          <th class="sortable num" data-sort="price_to_tangible_book">Price ÷ tangible book</th>
+          <th class="sortable num" data-sort="market_cap">Market cap</th></tr></thead><tbody></tbody></table></div>
+        <p class="note">Within each verdict, stocks with the fewest trap flags come first, then the highest bargain score (cheapness 50%, safety 30%, small size 20%). Banks, insurers, REITs and utilities are left out: Graham's balance-sheet tests don't fit them.</p>
+      </div>`;
+    app.querySelectorAll(".chip").forEach((b) => b.addEventListener("click", () => { state.youngFilter = b.dataset.v || null; renderYoung(); }));
+    document.getElementById("q").addEventListener("input", (e) => { state.youngSearch = e.target.value; fillYoung(d); });
+    app.querySelectorAll("th.sortable").forEach((th) => th.addEventListener("click", () => {
+      const key = th.dataset.sort;
+      const asc = ["ticker", "price_to_ncav", "pe", "price_to_tangible_book", "market_cap"].includes(key);
+      state.youngSort = state.youngSort && state.youngSort.key === key ? { key, dir: -state.youngSort.dir } : { key, dir: asc ? 1 : -1 };
+      fillYoung(d);
+    }));
+    wireSectorPicker((open) => { renderYoung(open); });
+    if (keepSectorsOpen) { const det = app.querySelector("details.sectors"); if (det) det.open = true; }
+    fillYoung(d);
+  }
+
+  function fillYoung(d) {
+    let rows = d.companies.filter((c) => matches(c, state.youngSearch || "") && visible(c) && (!state.youngFilter || c.verdict === state.youngFilter));
+    if (state.youngSort) {
+      const { key, dir } = state.youngSort;
+      rows = rows.slice().sort((a, b) => {
+        const x = a[key], y = b[key];
+        if (x == null) return 1;
+        if (y == null) return -1;
+        return (x > y ? 1 : x < y ? -1 : 0) * dir;
+      });
+    }
+    document.getElementById("count").textContent = `${rows.length} of ${d.companies.length} companies`;
+    const tb = document.querySelector("#tbl tbody");
+    tb.innerHTML = rows.slice(0, 400).map((c, i) => `<tr class="link" data-t="${esc(c.ticker)}">
+      <td class="muted small">${i + 1}</td>
+      <td><div class="co">${logo(c.ticker)}<div><b>${esc(c.ticker)}</b> <span class="muted small">${esc(c.name)}</span><div class="muted small">${esc(c.sector_group || "")}</div></div></div></td>
+      <td>${youngPill(c.verdict)}${c.net_net ? ' <span class="pill good" title="Priced below two-thirds of net current asset value">Net-net</span>' : ""}${(c.flags || []).map((f) => ` <span class="pill mid" title="Value-trap warning">${esc(f)}</span>`).join("")}</td>
+      <td class="num">${c.score.toFixed(0)}<span class="bar"><i style="width:${Math.max(0, Math.min(100, c.score))}%"></i></span></td>
+      <td class="num">${c.price_to_ncav == null ? "–" : num(c.price_to_ncav) + "×"}</td>
+      <td class="num">${num(c.pe, 1)}</td>
+      <td class="num">${c.price_to_tangible_book == null ? "–" : num(c.price_to_tangible_book) + "×"}</td>
+      <td class="num">${money(c.market_cap)}</td></tr>`).join("") || `<tr><td colspan="8" class="muted">No companies match.</td></tr>`;
+    tb.querySelectorAll("tr.link").forEach((tr) => tr.addEventListener("click", () => { location.hash = "#/young-buffett/" + encodeURIComponent(tr.dataset.t); }));
+  }
+
+  async function renderYoungDetail(ticker) {
+    await Promise.all([loadYoung(), loadBuffett()]);
+    state.youngDetails = state.youngDetails || {};
+    const c = state.youngDetails[ticker] || (state.youngDetails[ticker] = await fetchJSON("young_buffett/" + encodeURIComponent(ticker) + ".json"));
+    const crumbs = `<div class="crumbs"><a href="#/">Leaderboard</a> / <a href="#/young-buffett">Young Buffett</a> / ${esc(ticker)}</div>`;
+    if (!c) {
+      app.innerHTML = `${crumbs}<div class="card empty-state"><h2>${esc(ticker)} is not in today's Young Buffett results</h2>
+        <p class="muted" id="why">It may be under $50M, a bank, insurer, REIT or utility, have fewer than 5 years of data, or be missing price data.</p></div>`;
+      const ex = state.youngExcluded || (state.youngExcluded = await fetchJSON("young_buffett_excluded.json"));
+      const why = document.getElementById("why");
+      if (ex && why) {
+        const REASONS = {
+          no_10k: "No 10-K annual data in SEC filings (often a foreign company filing 20-F reports, or a fund).",
+          excluded_type: "Excluded: banks, insurers, REITs, utilities and SPACs don't fit Graham's balance-sheet tests.",
+          too_short: "Fewer than 5 years of annual data.",
+          no_price: "No price data was available today.",
+          below_min_cap: "Market cap is under $50M.",
+          skipped_time_budget: "Not reached before today's run hit its time limit.",
+        };
+        const hit = (ex.companies || []).find((x) => x.ticker === ticker);
+        why.textContent = hit ? (REASONS[hit.reason] || hit.reason) : "Not listed on NYSE or Nasdaq as common stock in SEC's ticker list.";
+      }
+      return;
+    }
+    const groups = [];
+    c.metrics.forEach((m) => { if (!groups.includes(m.category)) groups.push(m.category); });
+    const metricRows = groups.map((g) => `<tr class="cat"><td colspan="4">${esc(g)}</td></tr>` +
+      c.metrics.filter((m) => m.category === g).map((m) => `<tr>
+        <td>${esc(m.label)}${m.note ? `<div class="note">${esc(m.note)}</div>` : ""}</td>
+        <td class="num">${esc(m.display)}</td><td>${ratingPill(m.rating)}</td><td class="rule">${esc(m.rule)}</td></tr>`).join("")).join("");
+    const hist = c.history.map((h) => `<tr><td>${h.fy}</td><td class="num">${money(h.revenue)}</td><td class="num">${money(h.net_income)}</td>
+      <td class="num">${money(h.free_cash_flow)}</td><td class="num">${money(h.ncav)}</td><td class="num">${money(h.tangible_book)}</td></tr>`).join("");
+    const manual = c.manual_checklist.map((m) => `<li><span class="mark">?</span><div>${esc(m.question)}</div></li>`).join("");
+    const edgar = c.latest_10k_url || (c.cik ? `https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&CIK=${c.cik}&type=10-K` : null);
+    const buff = state.buffett && state.buffett.companies.concat(state.buffett.knocked_out || []).find((x) => x.ticker === c.ticker);
+    const flags = (c.flags || []).concat(c.warnings || []);
+    app.innerHTML = `${crumbs}
+      <div class="head">
+        <div><h1 class="co">${logo(c.ticker, true)}<span>${esc(c.name)} <span class="muted" style="font-weight:500">${esc(c.ticker)}</span></span></h1>
+          <div class="muted small">${esc(c.exchange)}${c.sector ? " · " + esc(c.sector) : ""} · ${c.years_of_data} years of SEC data · FY${c.latest_fiscal_year}${edgar ? ` · <a href="${esc(edgar)}" target="_blank" rel="noopener">${c.latest_10k_url ? "Latest 10-K (annual report)" : "10-K filings"}</a>` : ""}${buff ? ` · <a href="#/buffett/${encodeURIComponent(c.ticker)}">Classic Buffett's view</a> ${buff.passed_knockouts ? verdictPill(buff.verdict) : '<span class="pill bad">Knocked out</span>'}` : ""}</div></div>
+        <div style="text-align:right">${youngPill(c.verdict, "verdict")}${c.net_net ? ' <span class="pill good verdict">Net-net</span>' : ""}
+          <div class="muted small" style="margin-top:6px">${price(c.price)} · ${money(c.market_cap)} market cap · ${fmtDate(c.price_as_of)}</div></div>
+      </div>
+      ${flags.map((w) => `<div class="warn">⚠ ${esc(w)}</div>`).join("")}
+      <div class="grid stats">
+        <div class="card stat"><div class="label">Bargain score</div><div class="value">${c.score.toFixed(0)} / 100</div><div class="sub">Cheapness 50% · safety 30% · small size 20%</div></div>
+        <div class="card stat"><div class="label">Price ÷ net current assets</div><div class="value">${c.price_to_ncav == null ? "–" : num(c.price_to_ncav) + "×"}</div>
+          <div class="sub">NCAV ${money(c.ncav)} · net-net below 0.67×</div></div>
+        <div class="card stat"><div class="label">P/E on normal earnings</div><div class="value">${num(c.pe, 1)}</div><div class="sub">Earnings ${money(c.normal_earnings)} (lower of 3-year average and last 12 months)</div></div>
+        <div class="card stat"><div class="label">Graham number</div><div class="value">${money(c.graham_value)}</div>
+          <div class="sub">${c.upside == null ? "Needs positive earnings and tangible book" : (c.upside >= 0 ? "+" : "") + pct(c.upside, 0) + " vs market value · √(22.5 × earnings × tangible book)"}</div></div>
+      </div>
+      <div class="card section"><h2>Graham's tests</h2>
+        <div class="table-wrap"><table class="metrics"><thead><tr><th>Test</th><th class="num">Value</th><th>Rating</th><th>Rule</th></tr></thead><tbody>${metricRows}</tbody></table></div>
+      </div>
+      <div class="card section"><h2>History</h2>
+        <div class="table-wrap"><table><thead><tr><th>FY</th><th class="num">Revenue</th><th class="num">Net income</th><th class="num">Free cash flow</th>
+        <th class="num">Net current assets</th><th class="num">Tangible book</th></tr></thead><tbody>${hist}</tbody></table></div>
+      </div>
+      <div class="grid two section">
+        <div class="card"><h2>Before you buy</h2><p class="note" style="margin-top:-6px">Questions young Buffett would answer himself. The screen can't.</p><ul class="checks">${manual}</ul></div>
+        <div class="card"><h2>Notes</h2>${(c.notes || []).length ? c.notes.map((n) => `<p class="note">${esc(n)}</p>`).join("") : '<p class="muted small">No data warnings.</p>'}
+          <p class="note">Net current asset value = current assets − all liabilities, from the latest 10-K. Prices: ${esc(c.price_source || "–")}. Financials: SEC EDGAR XBRL.</p></div>
+      </div>`;
+  }
+
   // ------------------------------------------------------------------ router
   async function route() {
     const r = (location.hash || "#/").slice(2);
@@ -633,6 +804,8 @@
     if (parts[0] === "buffett") return renderModule();
     if (parts[0] === "lynch" && parts[1]) { return renderLynchDetail(decodeURIComponent(parts[1]).toUpperCase()); }
     if (parts[0] === "lynch") return renderLynch();
+    if (parts[0] === "young-buffett" && parts[1]) return renderYoungDetail(decodeURIComponent(parts[1]).toUpperCase());
+    if (parts[0] === "young-buffett") return renderYoung();
     return renderLeaderboard();
   }
   window.addEventListener("hashchange", route);

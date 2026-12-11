@@ -20,7 +20,7 @@ from pathlib import Path
 
 import yaml
 
-from . import buffett, lynch
+from . import buffett, lynch, young_buffett
 from .financials import annual_table, apply_splits, latest_shares_outstanding, trailing_twelve_months
 from .http import Fetcher
 from .macro import FRED_HOSTS, Macro
@@ -33,10 +33,11 @@ log = logging.getLogger("screener")
 
 ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_TREASURY = 0.045
-TABLE_VERSION = 8
-MODULES = ("buffett", "lynch")
+TABLE_VERSION = 9
+MODULES = ("buffett", "lynch", "young")
 _COMMON = ("listed", "skipped_time_budget", "no_10k", "excluded_type", "no_price", "below_min_cap", "scored", "error")
-STATUSES = {"buffett": _COMMON + ("too_short_or_losses",), "lynch": _COMMON + ("too_short", "losing_money")}
+STATUSES = {"buffett": _COMMON + ("too_short_or_losses",), "lynch": _COMMON + ("too_short", "losing_money"),
+            "young": _COMMON + ("too_short",)}
 
 
 def load_yaml(path: Path) -> dict:
@@ -226,6 +227,38 @@ def write_lynch_output(out_dir: Path, results: list[dict], meta: dict) -> dict:
     return payload
 
 
+def money_short(x: float) -> str:
+    return f"${x / 1e9:g}B" if x >= 1e9 else f"${x / 1e6:g}M"
+
+
+def write_young_output(out_dir: Path, results: list[dict], meta: dict) -> dict:
+    """Write data/young_buffett.json (leaderboard) and data/young_buffett/<TICKER>.json (detail)."""
+    out_dir.mkdir(parents=True, exist_ok=True)
+    detail_dir = out_dir / "young_buffett"
+    detail_dir.mkdir(exist_ok=True)
+    for old in detail_dir.glob("*.json"):
+        old.unlink()
+    for r in results:
+        (detail_dir / f"{r['ticker']}.json").write_text(json.dumps(_round(r), separators=(",", ":")))
+    rows = sorted((young_buffett.summary_row(r) for r in results), key=young_buffett.sort_key)
+    verdicts = {v: 0 for v in young_buffett.VERDICTS}
+    for r in rows:
+        verdicts[r["verdict"]] = verdicts.get(r["verdict"], 0) + 1
+    payload = {
+        "module": "young_buffett",
+        "title": "Young Buffett (1956–69)",
+        "question": "Is this stock so cheap that even an ordinary business pays off?",
+        **meta,
+        "counts": {**meta.get("counts", {}), "verdicts": verdicts, "net_nets": sum(1 for r in rows if r.get("net_net"))},
+        "verdict_order": list(young_buffett.VERDICTS),
+        "top10": [r["ticker"] for r in rows if r["verdict_rank"] <= 2][:10],
+        "sectors": SECTORS,
+        "companies": rows,
+    }
+    (out_dir / "young_buffett.json").write_text(json.dumps(_round(payload), separators=(",", ":")))
+    return payload
+
+
 def _round(obj):
     if isinstance(obj, float):
         return round(obj, 6) if abs(obj) < 1e4 else round(obj)
@@ -256,6 +289,7 @@ def main(argv=None) -> int:
 
     universe = load_yaml(ROOT / "config" / "universe.yaml").get("stocks", {})
     min_cap = float(universe.get("min_market_cap_usd", 300_000_000))
+    young_min_cap = float(universe.get("young_buffett_min_market_cap_usd", 50_000_000))
     predecessors = {str(k).upper(): int(v) for k, v in (load_yaml(ROOT / "config" / "predecessors.yaml") or {}).items()}
     overrides = {k.upper(): v for k, v in (load_yaml(ROOT / "config" / "buffett_overrides.yaml") or {}).items()}
     lynch_overrides = {k.upper(): v for k, v in (load_yaml(ROOT / "config" / "lynch_overrides.yaml") or {}).items()}
@@ -305,6 +339,8 @@ def main(argv=None) -> int:
             status["buffett"] = ("excluded_type", prof.kind)
         if prof.kind in ("reit", "spac"):
             status["lynch"] = ("excluded_type", prof.kind)
+        if young_buffett.eligibility([None] * young_buffett.MIN_YEARS, prof.kind):
+            status["young"] = ("excluded_type", prof.kind)
         if len(status) == len(MODULES):
             return status
         # SEC's "recent filings" list can miss the last 10-K for busy filers (lots of Form 4s),
@@ -325,6 +361,10 @@ def main(argv=None) -> int:
             reason = lynch.eligibility(rows, ttm, prof.kind)
             if reason:
                 status["lynch"] = (reason, None)
+        if "young" not in status:
+            reason = young_buffett.eligibility(rows, prof.kind)
+            if reason:
+                status["young"] = (reason, None)
         if len(status) == len(MODULES):
             return status
         ph = prices.history(listing.ticker)
@@ -333,8 +373,13 @@ def main(argv=None) -> int:
         apply_splits(rows, ph.splits)
         shares_now, shares_note = choose_shares(adjust_shares(shares, ph.splits), rows, ph)
         mcap = ph.price * shares_now if shares_now else None
-        if not mcap or mcap < min_cap:
+        if not mcap or mcap < min(min_cap, young_min_cap):
             return {m: status.get(m, ("below_min_cap", None)) for m in MODULES}
+        if mcap < min_cap:  # small companies: only the Young Buffett module looks at them
+            for m in ("buffett", "lynch"):
+                status.setdefault(m, ("below_min_cap", None))
+        if mcap < young_min_cap:
+            status.setdefault("young", ("below_min_cap", None))
         changed = share_change_warning(shares_now, rows)
         latest_10k_url = prof.latest_10k_url or (old_prof.latest_10k_url if old_cik and old_prof else None)
         common = {"sic": prof.sic, "sector_group": sector_group(prof.sic), "latest_10k_url": latest_10k_url,
@@ -368,6 +413,16 @@ def main(argv=None) -> int:
                 res["warnings"].append(changed)
             res.update(common)
             status["lynch"] = ("scored", res)
+        if "young" not in status:
+            res = young_buffett.evaluate(young_buffett.Inputs(
+                ticker=listing.ticker, name=name, kind=prof.kind, rows=rows, price=ph.price, price_as_of=ph.as_of,
+                market_cap=mcap, ttm=ttm, exchange=listing.exchange, sector=prof.sic_description,
+                restatements=prof.restatement_8k,
+            ))
+            if changed:
+                res["warnings"].append(changed)
+            res.update(common)
+            status["young"] = ("scored", res)
         return status
 
     counts = {m: dict.fromkeys(STATUSES[m], 0) for m in MODULES}
@@ -399,8 +454,8 @@ def main(argv=None) -> int:
             done += 1
             if time.time() - last_log > 60:
                 last_log = time.time()
-                log.info("%d/%d done, scored: Buffett %d, Lynch %d", done, len(listings),
-                         len(results["buffett"]), len(results["lynch"]))
+                log.info("%d/%d done, scored: Buffett %d, Lynch %d, Young Buffett %d", done, len(listings),
+                         len(results["buffett"]), len(results["lynch"]), len(results["young"]))
                 log.info("HTTP: %s", fetcher.stats)
 
     base_meta = {
@@ -429,12 +484,22 @@ def main(argv=None) -> int:
     })
     (out_dir / "lynch_excluded.json").write_text(json.dumps(
         {"companies": sorted(dropped["lynch"], key=lambda d: d["ticker"])}, separators=(",", ":")))
+    young_payload = write_young_output(out_dir, results["young"], {
+        **base_meta,
+        "universe": {"description": f"US-listed stocks (NYSE, Nasdaq) with market cap ≥ {money_short(young_min_cap)}, "
+                                    "excluding banks, insurers, REITs and utilities", "min_market_cap_usd": young_min_cap},
+        "counts": {**counts["young"], "excluded_by_type": excluded_by_type["young"]},
+        "partial": skipped > 0,
+        "sources": ["SEC EDGAR XBRL company facts and submissions", "Yahoo Finance / Stooq end-of-day prices"],
+    })
+    (out_dir / "young_buffett_excluded.json").write_text(json.dumps(
+        {"companies": sorted(dropped["young"], key=lambda d: d["ticker"])}, separators=(",", ":")))
     log.info("HTTP: %s", fetcher.stats)
     if skipped:
         log.warning("Time budget reached: %d companies skipped this run", skipped)
-    log.info("Buffett: wrote %d companies (%d passed knockouts). Lynch: wrote %d companies. %ds",
+    log.info("Buffett: wrote %d companies (%d passed knockouts). Lynch: wrote %d companies. Young Buffett: %d. %ds",
              len(results["buffett"]), payload["counts"]["passed_knockouts"], len(lynch_payload["companies"]),
-             round(time.time() - started))
+             len(young_payload["companies"]), round(time.time() - started))
     if not results["buffett"] and not results["lynch"]:
         log.error("No companies were scored; check network access to SEC and price sources.")
         return 1

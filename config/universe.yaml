@@ -3,6 +3,7 @@ stocks:
   country: US
   exchanges: [NYSE, NASDAQ, NYSE American]
   min_market_cap_usd: 300000000   # $300M
+  young_buffett_min_market_cap_usd: 50000000   # $50M: the Young Buffett module looks at smaller companies
   exclude:
     - ADRs and foreign private issuers   # no 10-K data in SEC XBRL
     - SPACs and blank-check companies

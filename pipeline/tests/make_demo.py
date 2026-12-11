@@ -14,10 +14,10 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from screener import buffett, lynch  # noqa: E402
+from screener import buffett, lynch, young_buffett  # noqa: E402
 from screener.financials import annual_table  # noqa: E402
 from screener.prices import PriceHistory  # noqa: E402
-from screener.run import write_lynch_output, write_output  # noqa: E402
+from screener.run import write_lynch_output, write_output, write_young_output  # noqa: E402
 from screener.sectors import SECTORS  # noqa: E402
 from synth import company, facts_from  # noqa: E402
 
@@ -29,7 +29,7 @@ NAMES = ["Alder Brands", "Beacon Payments", "Cedar Rail", "Delta Tools", "Ember 
 
 def main(out: str) -> None:
     rnd = random.Random(7)
-    results, lynch_results = [], []
+    results, lynch_results, young_results = [], [], []
     for i, name in enumerate(NAMES):
         kw = dict(growth=rnd.uniform(0.0, 0.14), gross_margin=rnd.uniform(0.2, 0.7), op_margin=rnd.uniform(0.05, 0.35),
                   debt=rnd.uniform(0.5e9, 12e9), interest=rnd.uniform(20e6, 400e6), share_drift=rnd.uniform(-0.03, 0.02),
@@ -60,6 +60,18 @@ def main(out: str) -> None:
             exchange="NYSE", sector="Demo sector"))
         lres["sector_group"] = group
         lynch_results.append(lres)
+        if kind == "company":
+            # Young Buffett looks at small companies: scale each one down to $60M–$2.5B.
+            small = rnd.uniform(0.003, 0.08)
+            srows = [{k: (v * small if isinstance(v, float) and k not in ("eps_diluted",) else v) for k, v in r.items()} for r in rows]
+            if i in (3, 8, 12):  # a few cash-rich net-nets
+                srows[-1]["current_assets"] = (srows[-1].get("total_liabilities") or 0) + srows[-1]["equity"] * 1.2
+            yres = young_buffett.evaluate(young_buffett.Inputs(
+                ticker=f"DEM{chr(65 + i)}", name=f"{name} (fictional)", kind=kind, rows=srows, price=ph.price,
+                price_as_of=ph.as_of, market_cap=ph.price * rows[-1]["shares_diluted"] * small * rnd.uniform(0.25, 1.1),
+                exchange="NYSE", sector="Demo sector"))
+            yres["sector_group"] = group
+            young_results.append(yres)
     write_output(Path(out), results, {
         "demo": True, "generated_at": "2025-12-01T12:00:00+00:00",
         "universe": {"description": "Demo: 20 fictional companies", "min_market_cap_usd": 3e8},
@@ -67,6 +79,11 @@ def main(out: str) -> None:
         "buffett_indicator": {"value": 1.9, "as_of": "2025-07-01", "historical_average": 0.85, "percentile": 97.0,
                               "zone": "Very expensive", "history": [(f"{2006 + i // 4}-{(i % 4) * 3 + 1:02d}-01", 0.7 + i * 0.015) for i in range(80)],
                               "source": "demo"},
+        "counts": {"listed": 20},
+    })
+    write_young_output(Path(out), young_results, {
+        "demo": True, "generated_at": "2025-12-01T12:00:00+00:00",
+        "universe": {"description": "Demo: fictional companies", "min_market_cap_usd": 5e7},
         "counts": {"listed": 20},
     })
     write_lynch_output(Path(out), lynch_results, {

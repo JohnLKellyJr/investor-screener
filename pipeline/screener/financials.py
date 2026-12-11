@@ -64,6 +64,8 @@ FIELDS: dict[str, tuple[str, list[str], str, str]] = {
     # Balance sheet (instants)
     "equity": ("us-gaap", ["StockholdersEquity", "StockholdersEquityIncludingPortionAttributableToNoncontrollingInterest"], "USD", INSTANT),
     "total_assets": ("us-gaap", ["Assets"], "USD", INSTANT),
+    "liabilities_reported": ("us-gaap", ["Liabilities"], "USD", INSTANT),
+    "equity_incl_nci": ("us-gaap", ["StockholdersEquityIncludingPortionAttributableToNoncontrollingInterest", "StockholdersEquity"], "USD", INSTANT),
     "current_assets": ("us-gaap", ["AssetsCurrent"], "USD", INSTANT),
     "current_liabilities": ("us-gaap", ["LiabilitiesCurrent"], "USD", INSTANT),
     "cash": ("us-gaap", [
@@ -210,6 +212,13 @@ def _derive(rows: list[dict]) -> None:
         if r.get("operating_income") is None and r.get("pretax_income") is not None:
             r["operating_income"] = r["pretax_income"] + (r.get("interest_expense") or 0)
             r["_filed"]["operating_income"] = r["_filed"].get("pretax_income", "")
+        # Many companies don't tag total liabilities; then it is total assets minus all equity.
+        if r.get("liabilities_reported") is not None:
+            r["total_liabilities"] = r["liabilities_reported"]
+        elif r.get("total_assets") is not None and r.get("equity_incl_nci") is not None:
+            r["total_liabilities"] = r["total_assets"] - r["equity_incl_nci"]
+        else:
+            r["total_liabilities"] = None
         r["free_cash_flow"] = (r["operating_cash_flow"] - (r["capex"] or 0)) if r["operating_cash_flow"] is not None else None
 
 
