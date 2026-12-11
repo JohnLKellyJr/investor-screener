@@ -126,3 +126,8 @@ The spec leaves a few details open. The code (`pipeline/screener/buffett.py`) se
 **Steady franchises can carry more debt.** If operating cash flow was positive every year and never fell below half its median, long-term debt may be up to 6× average net income instead of 4× (Coca-Cola, PepsiCo).
 
 **Missing operating income.** Some companies (J&J, Merck) don't tag operating income in XBRL. The code then uses pre-tax income plus interest expense.
+
+**Recent earnings (last 12 months).** Annual reports can be up to a year old, so the screener also reads the latest 10-Q. Last-12-months figures = last annual + this year-to-date − last year's same year-to-date.
+- A quality metric (Consistency & growth) compares last-12-months net income with the last annual report: Ideal if down less than 5%, OK if down 5–20%, Poor if down more than 20%.
+- Valuation uses the lower of the 3-year average and the last 12 months for owner earnings (and for earnings at banks and insurers). Buffettology EPS is scaled down the same way.
+- If net income is down more than 20%, the company gets a "Recent earnings falling" warning, its price rating is capped at Fair, and it sorts below peers in the same quality and price group.

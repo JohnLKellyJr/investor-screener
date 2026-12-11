@@ -51,6 +51,7 @@ class Profile:
     files_10k: bool
     latest_10k_filed: str | None
     latest_10k_url: str | None = None
+    latest_10q_filed: str | None = None
     restatement_8k: list[str] = field(default_factory=list)   # 8-K item 4.02 dates
     auditor_change_8k: list[str] = field(default_factory=list)  # 8-K item 4.01 dates
     amended_10k: list[str] = field(default_factory=list)       # 10-K/A dates
@@ -125,6 +126,7 @@ def parse_profile(data: dict, today: date | None = None) -> Profile:
     items = recent.get("items", [""] * len(forms))
     cutoff = (today - timedelta(days=3 * 365)).isoformat()
     tenk = [d for f, d in zip(forms, dates) if f in ("10-K", "10-KT")]
+    tenq = [d for f, d in zip(forms, dates) if f in ("10-Q", "10-Q/A")]
     accessions = recent.get("accessionNumber", [])
     documents = recent.get("primaryDocument", [])
     latest_url = None
@@ -154,6 +156,7 @@ def parse_profile(data: dict, today: date | None = None) -> Profile:
         files_10k=bool(tenk),
         latest_10k_filed=max(tenk) if tenk else None,
         latest_10k_url=latest_url,
+        latest_10q_filed=max(tenq) if tenq else None,
         restatement_8k=restatements,
         auditor_change_8k=auditor,
         amended_10k=amended,
