@@ -49,6 +49,7 @@ def company(start_year=2015, years=10, revenue=10e9, growth=0.08, gross_margin=0
         if y in losses:
             ni = -abs(ni) * 0.3
             pretax = ni
+            oi = ni  # an operating loss, not just a write-down below the operating line
         sh = shares * (1 + share_drift) ** i
         div = max(ni, 0) * payout
         equity += ni - div - (abs(share_drift) * sh * 20 if share_drift < 0 else 0)

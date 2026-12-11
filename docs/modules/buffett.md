@@ -131,3 +131,7 @@ The spec leaves a few details open. The code (`pipeline/screener/buffett.py`) se
 - A quality metric (Consistency & growth) compares last-12-months net income with the last annual report: Ideal if down less than 5%, OK if down 5–20%, Poor if down more than 20%.
 - Valuation uses the lower of the 3-year average and the last 12 months for owner earnings (and for earnings at banks and insurers). Buffettology EPS is scaled down the same way.
 - If net income is down more than 20%, the company gets a "Recent earnings falling" warning, its price rating is capped at Fair, and it sorts below peers in the same quality and price group.
+
+- "Amazing price" also needs steady recent earnings: if last-12-months net income is down more than 5%, the price rating is capped at Fair.
+
+**One forgivable loss year.** A single loss year in the last ten is allowed if the business still made an operating profit that year, so the loss came from below the operating line, such as an investment write-down (Amazon's Rivian stake in 2022). Insurers get the same allowance for paper losses on their stock portfolios. Either way the company gets a warning.

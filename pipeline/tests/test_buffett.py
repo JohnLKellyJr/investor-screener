@@ -464,3 +464,25 @@ def test_evaluate_uses_lower_recent_earnings():
     assert slumped["valuation"]["owner_earnings_yield"] < base["valuation"]["owner_earnings_yield"]
     assert slumped["quality_score"] < base["quality_score"]
     assert slumped["valuation"]["rating"] != "Amazing price"
+
+
+def test_loss_from_below_operating_line_is_forgiven_once():
+    from screener.buffett import paper_loss_reason
+    rows = [{"fy": 2015 + i, "net_income": 5.0, "operating_income": 8.0} for i in range(10)]
+    rows[7] = {"fy": 2022, "net_income": -2.7, "operating_income": 12.2}   # Amazon 2022
+    assert paper_loss_reason("company", rows) == "operating"
+    rows[7]["operating_income"] = -1.0
+    assert paper_loss_reason("company", rows) is None
+    rows[7]["operating_income"] = 12.2
+    rows[3] = {"fy": 2018, "net_income": -1.0, "operating_income": 3.0}
+    assert paper_loss_reason("company", rows) is None   # two loss years
+
+
+def test_amazing_needs_steady_recent_earnings():
+    rows = annual_table(facts_from(company(start_year=2014, years=12)))
+    eps = rows[-1]["eps_diluted"]
+    inp = inputs(rows, price=eps * 6, ph=flat_prices(eps * 6))
+    assert buffett.evaluate(inp)["valuation"]["rating"] == "Amazing price"
+    inp.ttm = {"net_income": rows[-1]["net_income"] * 0.88, "end": "2026-09-30", "months": 9}
+    res = buffett.evaluate(inp)
+    assert res["valuation"]["rating"] == "Fair price" and not res["recent_earnings_falling"]
