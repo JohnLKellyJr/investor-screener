@@ -86,6 +86,7 @@
     return s + "$" + a.toLocaleString();
   };
   const price = (x) => (x == null ? "–" : "$" + x.toFixed(2));
+  const brief = (html) => html.replace(/ candidate</g, "<");
   const ratingPill = (r) => `<span class="pill ${r === "n/a" || !r ? "na" : esc(r)}">${esc(r || "n/a")}</span>`;
   const verdictPill = (v, cls = "") => (v ? `<span class="pill ${VERDICT_PILL[v] || "neutral"} ${cls}">${esc(v)}</span>` : `<span class="pill neutral ${cls}">Not priced</span>`);
   const fmtDate = (iso) => (iso ? new Date(iso).toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" }) : "–");
@@ -173,7 +174,7 @@
         const items = top.map((t, i) => {
           const c = byTicker[t];
           return `<li><a href="#/buffett/${encodeURIComponent(t)}"><span class="rank">${i + 1}</span>
-            ${logo(t)}<span><span class="tk">${esc(t)}</span> ${verdictPill(c.verdict)}<span class="nm">${esc(c.name)}</span></span></a></li>`;
+            ${logo(t)}<span><span class="tk">${esc(t)}</span> ${brief(verdictPill(c.verdict))}<span class="nm">${esc(c.name)}</span></span></a></li>`;
         }).join("");
         return `<section class="card col">${head}
           <ol>${items || `<li class="empty muted small" style="padding:16px">No wonderful companies passed today.</li>`}</ol></section>`;
@@ -188,7 +189,7 @@
       if (m.key === "lynch" && ly) {
         const top = ly.companies.filter((c) => c.verdict_rank <= 2 && !c.too_cheap && visible(c)).slice(0, 10);
         const items = top.map((c, i) => `<li><a href="#/lynch/${encodeURIComponent(c.ticker)}"><span class="rank">${i + 1}</span>
-            ${logo(c.ticker)}<span><span class="tk">${esc(c.ticker)}</span> ${lynchPill(c.verdict)}<span class="nm">${esc(c.category)} · PEG ${pegText(c)}</span></span></a></li>`).join("");
+            ${logo(c.ticker)}<span><span class="tk">${esc(c.ticker)}</span> ${brief(lynchPill(c.verdict))}<span class="nm">${esc(c.category)} · PEG ${pegText(c)}</span></span></a></li>`).join("");
         return `<section class="card col">${head}
           <ol>${items || `<li class="empty muted small" style="padding:16px">No strong stories at a reasonable price today.</li>`}</ol></section>`;
       }
@@ -224,11 +225,11 @@
     };
     d.companies.forEach((c) => {
       const level = c.verdict_rank <= 2 ? 2 : c.verdict_rank === 3 ? 1 : 0;
-      if (level) add(c.ticker, c, "buffett", level, "#/buffett/" + encodeURIComponent(c.ticker), verdictPill(c.verdict));
+      if (level) add(c.ticker, c, "buffett", level, "#/buffett/" + encodeURIComponent(c.ticker), brief(verdictPill(c.verdict)));
     });
     ly.companies.forEach((c) => {
       const level = c.too_cheap ? 0 : c.verdict_rank <= 2 ? 2 : c.verdict_rank <= 4 ? 1 : 0;
-      if (level) add(c.ticker, c, "lynch", level, "#/lynch/" + encodeURIComponent(c.ticker), lynchPill(c.verdict));
+      if (level) add(c.ticker, c, "lynch", level, "#/lynch/" + encodeURIComponent(c.ticker), brief(lynchPill(c.verdict)));
     });
     ((yb && yb.companies) || []).forEach((c) => {
       const level = c.verdict_rank <= 2 ? 2 : c.verdict_rank === 3 ? 1 : 0;
