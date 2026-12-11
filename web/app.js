@@ -179,9 +179,9 @@
           <ol>${items || `<li class="empty muted small" style="padding:16px">No wonderful companies passed today.</li>`}</ol></section>`;
       }
       if (m.key === "young" && yb) {
-        const top = yb.companies.filter((c) => c.verdict_rank <= 2 && visible(c)).slice(0, 10);
+        const top = yb.companies.filter((c) => c.verdict_rank <= 3 && visible(c)).slice(0, 10);
         const items = top.map((c, i) => `<li><a href="#/young-buffett/${encodeURIComponent(c.ticker)}"><span class="rank">${i + 1}</span>
-            ${logo(c.ticker)}<span><span class="tk">${esc(c.ticker)}</span> ${youngPill(c.verdict)}<span class="nm">${c.net_net ? "Net-net · " : ""}P/E ${num(c.pe, 1)} · ${money(c.market_cap)}</span></span></a></li>`).join("");
+            ${logo(c.ticker)}<span><span class="tk">${esc(c.ticker)}</span> ${youngPill(c.verdict)}<span class="nm">${(c.flags || []).length ? "⚠ " + esc(c.flags[0]) + " · " : c.net_net ? "Net-net · " : ""}P/E ${num(c.pe, 1)} · ${money(c.market_cap)}</span></span></a></li>`).join("");
         return `<section class="card col">${head}
           <ol>${items || `<li class="empty muted small" style="padding:16px">No bargains without trap flags today.</li>`}</ol></section>`;
       }
@@ -210,7 +210,7 @@
         <div class="lb-main">${d ? marketCards(d) : ""}<div class="grid board">${cols}</div></div>
         ${agree}
       </div>
-      <p class="note">Buffett column: Wonderful companies (quality score 80+) that passed every knockout, best price first. Young Buffett column: net-nets and Graham bargains with at most one trap flag, from US stocks over $50M. Lynch column: strong stories (score 80+) that are undervalued or fairly priced, best story first; P/Es under 6 are left out until you check why they are so cheap. Druckenmiller column: markets (ETFs, gold, T-bills, bitcoin) with a macro tailwind and a rising price, then those with a rising price alone.${state.hidden.size ? ` Hiding ${state.hidden.size} sector(s); change this on a module page.` : ""}</p>
+      <p class="note">Buffett column: Wonderful companies (quality score 80+) that passed every knockout, best price first. Young Buffett column: net-nets, Graham bargains, then cheap stocks with one trap flag (shown), from US stocks over $50M. Lynch column: strong stories (score 80+) that are undervalued or fairly priced, best story first; P/Es under 6 are left out until you check why they are so cheap. Druckenmiller column: markets (ETFs, gold, T-bills, bitcoin) with a macro tailwind and a rising price, then those with a rising price alone.${state.hidden.size ? ` Hiding ${state.hidden.size} sector(s); change this on a module page.` : ""}</p>
 `;
   }
 
@@ -661,7 +661,7 @@
 
   // ------------------------------------------------------------------ Young Buffett (1956–69)
   const YOUNG_TONE = { "Net-net bargain": "good", "Graham bargain": "good", "Cheap, check the traps": "mid",
-    "Cheap enough to watch": "neutral", "Not a bargain": "bad" };
+    "Cheap enough to watch": "neutral", "Likely value trap": "bad", "Not a bargain": "bad" };
   const youngPill = (v, cls = "") => `<span class="pill ${YOUNG_TONE[v] || "neutral"} ${cls}">${esc(v || "–")}</span>`;
   const buffettTabs = (active) => `<div class="tabs">
       <a href="#/buffett" class="${active === "classic" ? "sel" : ""}">Classic Buffett <span>wonderful company, fair price</span></a>
