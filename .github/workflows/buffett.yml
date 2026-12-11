@@ -1,4 +1,4 @@
-name: Buffett screener
+name: Investor screener (Buffett + Lynch)
 
 on:
   schedule:
@@ -40,7 +40,7 @@ jobs:
           key: screener-cache-${{ github.run_id }}
           restore-keys: screener-cache-
 
-      - name: Run the Buffett module
+      - name: Run the Buffett and Lynch modules
         working-directory: pipeline
         env:
           SEC_USER_AGENT: ${{ secrets.SEC_USER_AGENT }}
@@ -52,7 +52,7 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add data/
           if git diff --cached --quiet; then echo "No changes"; exit 0; fi
-          git commit -m "Update Buffett screener data $(date -u +%Y-%m-%d)"
+          git commit -m "Update screener data $(date -u +%Y-%m-%d)"
           git push
 
       - name: Build site

@@ -1,4 +1,6 @@
-"""Run the Buffett module end to end and write data/buffett.json plus one detail file per company.
+"""Run the stock modules (Buffett, Lynch) end to end. Each company's SEC data and price are fetched
+once and scored by every module it qualifies for. Writes data/<module>.json plus one detail file
+per company in data/<module>/.
 
     SEC_USER_AGENT="investor-screener you@example.com" python -m screener.run
 
@@ -13,12 +15,12 @@ import os
 import sys
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
-from datetime import date, datetime, timezone
+from datetime import datetime, timezone
 from pathlib import Path
 
 import yaml
 
-from . import buffett
+from . import buffett, lynch
 from .financials import annual_table, apply_splits, latest_shares_outstanding, trailing_twelve_months
 from .http import Fetcher
 from .macro import FRED_HOSTS, Macro
@@ -30,7 +32,10 @@ log = logging.getLogger("screener")
 
 ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_TREASURY = 0.045
-TABLE_VERSION = 5
+TABLE_VERSION = 6
+MODULES = ("buffett", "lynch")
+_COMMON = ("listed", "skipped_time_budget", "no_10k", "excluded_type", "no_price", "below_min_cap", "scored", "error")
+STATUSES = {"buffett": _COMMON + ("too_short_or_losses",), "lynch": _COMMON + ("too_short", "losing_money")}
 
 
 def load_yaml(path: Path) -> dict:
@@ -191,6 +196,35 @@ def write_output(out_dir: Path, results: list[dict], meta: dict) -> dict:
     return payload
 
 
+def write_lynch_output(out_dir: Path, results: list[dict], meta: dict) -> dict:
+    """Write data/lynch.json (leaderboard) and data/lynch/<TICKER>.json (detail)."""
+    out_dir.mkdir(parents=True, exist_ok=True)
+    detail_dir = out_dir / "lynch"
+    detail_dir.mkdir(exist_ok=True)
+    for old in detail_dir.glob("*.json"):
+        old.unlink()
+    for r in results:
+        (detail_dir / f"{r['ticker']}.json").write_text(json.dumps(_round(r), separators=(",", ":")))
+    rows = sorted((lynch.summary_row(r) for r in results), key=lynch.sort_key)
+    verdicts: dict[str, int] = {}
+    for r in rows:
+        verdicts[r["verdict"] or "Not priced"] = verdicts.get(r["verdict"] or "Not priced", 0) + 1
+    payload = {
+        "module": "lynch",
+        "title": "Peter Lynch",
+        "question": "What kind of stock is this, is the story still working, and is the price reasonable for its growth?",
+        **meta,
+        "counts": {**meta.get("counts", {}), "verdicts": verdicts, "categories": lynch.category_counts(rows)},
+        "categories": lynch.CATEGORIES,
+        "category_blurbs": lynch.CATEGORY_BLURB,
+        "top10": [r["ticker"] for r in rows if r["verdict_rank"] <= 2][:10],
+        "sectors": SECTORS,
+        "companies": rows,
+    }
+    (out_dir / "lynch.json").write_text(json.dumps(_round(payload), separators=(",", ":")))
+    return payload
+
+
 def _round(obj):
     if isinstance(obj, float):
         return round(obj, 6) if abs(obj) < 1e4 else round(obj)
@@ -223,6 +257,7 @@ def main(argv=None) -> int:
     min_cap = float(universe.get("min_market_cap_usd", 300_000_000))
     predecessors = {str(k).upper(): int(v) for k, v in (load_yaml(ROOT / "config" / "predecessors.yaml") or {}).items()}
     overrides = {k.upper(): v for k, v in (load_yaml(ROOT / "config" / "buffett_overrides.yaml") or {}).items()}
+    lynch_overrides = {k.upper(): v for k, v in (load_yaml(ROOT / "config" / "lynch_overrides.yaml") or {}).items()}
 
     cache = Path(args.cache)
     fetcher = Fetcher(ua, cache_dir=cache, min_interval={**SEC_HOSTS, **PRICE_HOSTS, **FRED_HOSTS}, retries=PRICE_RETRIES, timeouts=PRICE_TIMEOUTS)
@@ -246,35 +281,30 @@ def main(argv=None) -> int:
         listings = [l for l in listings if l.ticker.upper() in wanted]
     log.info("%d listed companies", len(listings))
 
-    # Cheap pre-filter: anyone with a loss last calendar year fails the "no loss in 5 years" knockout.
-    year = date.today().year
-    prefiltered: list[str] = []
-    frame = sec.frame("us-gaap", "NetIncomeLoss", "USD", f"CY{year - 1}") or sec.frame("us-gaap", "NetIncomeLoss", "USD", f"CY{year - 2}")
-    if frame and not args.tickers:
-        before = len(listings)
-        prefiltered = sorted(l.ticker for l in listings if frame.get(l.cik, 1) <= 0)
-        listings = [l for l in listings if frame.get(l.cik, 1) > 0]
-        log.info("Pre-filter dropped %d companies with a loss last year", before - len(listings))
     if args.limit:
         listings = listings[: args.limit]
 
     deadline = time.time() + args.time_budget * 60
-    counts = {"skipped_time_budget": 0, "listed": 0, "excluded_type": 0, "no_10k": 0, "too_short_or_losses": 0, "no_price": 0, "below_min_cap": 0, "scored": 0}
-    excluded_examples: dict[str, int] = {}
-    results = []
 
     def work(listing):
+        """Fetch one company's data once and score it for every module it qualifies for.
+        Returns {module: (status, result)}."""
         if time.time() > deadline:
-            return ("skipped_time_budget", None)
+            return {m: ("skipped_time_budget", None) for m in MODULES}
         prof = sec.profile(listing.cik)
         old_cik = predecessors.get(listing.ticker.upper())
         old_prof = None
         if prof is None and old_cik:
             prof = sec.profile(old_cik)
         if prof is None:
-            return ("no_10k", None)
+            return {m: ("no_10k", None) for m in MODULES}
+        status: dict[str, tuple] = {}
         if prof.kind in ("reit", "utility", "spac"):
-            return ("excluded_type", prof.kind)
+            status["buffett"] = ("excluded_type", prof.kind)
+        if prof.kind in ("reit", "spac"):
+            status["lynch"] = ("excluded_type", prof.kind)
+        if len(status) == len(MODULES):
+            return status
         # SEC's "recent filings" list can miss the last 10-K for busy filers (lots of Form 4s),
         # so the company facts decide whether 10-K data exists.
         rows, shares, ttm = cached_table(cache, sec, listing.cik, filing_key(prof))
@@ -286,87 +316,123 @@ def main(argv=None) -> int:
             rows = merge_predecessor(old_rows, rows)
             shares = shares or old_shares
         if not rows:
-            return ("no_10k", None)
-        if not quick_profit_check(rows, prof.kind):
-            return ("too_short_or_losses", None)
+            return {m: status.get(m, ("no_10k", None)) for m in MODULES}
+        if "buffett" not in status and not quick_profit_check(rows, prof.kind):
+            status["buffett"] = ("too_short_or_losses", None)
+        if "lynch" not in status:
+            reason = lynch.eligibility(rows, ttm, prof.kind)
+            if reason:
+                status["lynch"] = (reason, None)
+        if len(status) == len(MODULES):
+            return status
         ph = prices.history(listing.ticker)
         if ph is None:
-            return ("no_price", None)
+            return {m: status.get(m, ("no_price", None)) for m in MODULES}
         apply_splits(rows, ph.splits)
         shares_now, shares_note = choose_shares(adjust_shares(shares, ph.splits), rows, ph)
         mcap = ph.price * shares_now if shares_now else None
         if not mcap or mcap < min_cap:
-            return ("below_min_cap", None)
-        res = buffett.evaluate(buffett.Inputs(
-            ticker=listing.ticker, name=prof.name or listing.name, kind=prof.kind, rows=rows,
-            price=ph.price, price_as_of=ph.as_of, shares_outstanding=shares_now, price_history=ph,
-            treasury_10y=treasury, restatements=prof.restatement_8k, auditor_changes=prof.auditor_change_8k,
-            amended_10k=prof.amended_10k, overrides=overrides.get(listing.ticker.upper()),
-            exchange=listing.exchange, sector=prof.sic_description, ttm=ttm,
-        ))
-        if shares_note:
-            res["notes"].append(shares_note)
+            return {m: status.get(m, ("below_min_cap", None)) for m in MODULES}
         changed = share_change_warning(shares_now, rows)
-        if changed:
-            res["warnings"].append(changed)
-        res["sic"] = prof.sic
-        res["sector_group"] = sector_group(prof.sic)
-        res["latest_10k_url"] = prof.latest_10k_url or (old_prof.latest_10k_url if old_cik and old_prof else None)
-        res["price_source"] = ph.source
-        res["cik"] = listing.cik
-        if old_cik:
-            res["notes"].append(f"History before the new SEC filer is joined from the old filer (CIK {old_cik}).")
-        return ("scored", res)
+        latest_10k_url = prof.latest_10k_url or (old_prof.latest_10k_url if old_cik and old_prof else None)
+        common = {"sic": prof.sic, "sector_group": sector_group(prof.sic), "latest_10k_url": latest_10k_url,
+                  "price_source": ph.source, "cik": listing.cik}
+        name = prof.name or listing.name
+        if "buffett" not in status:
+            res = buffett.evaluate(buffett.Inputs(
+                ticker=listing.ticker, name=name, kind=prof.kind, rows=rows,
+                price=ph.price, price_as_of=ph.as_of, shares_outstanding=shares_now, price_history=ph,
+                treasury_10y=treasury, restatements=prof.restatement_8k, auditor_changes=prof.auditor_change_8k,
+                amended_10k=prof.amended_10k, overrides=overrides.get(listing.ticker.upper()),
+                exchange=listing.exchange, sector=prof.sic_description, ttm=ttm,
+            ))
+            if shares_note:
+                res["notes"].append(shares_note)
+            if changed:
+                res["warnings"].append(changed)
+            res.update(common)
+            if old_cik:
+                res["notes"].append(f"History before the new SEC filer is joined from the old filer (CIK {old_cik}).")
+            status["buffett"] = ("scored", res)
+        if "lynch" not in status:
+            res = lynch.evaluate(lynch.Inputs(
+                ticker=listing.ticker, name=name, kind=prof.kind, rows=rows, price=ph.price, price_as_of=ph.as_of,
+                market_cap=mcap, price_history=ph, sic=prof.sic, ttm=ttm, exchange=listing.exchange,
+                sector=prof.sic_description, overrides=lynch_overrides.get(listing.ticker.upper()),
+                restatements=prof.restatement_8k,
+            ))
+            if changed:
+                res["warnings"].append(changed)
+            res.update(common)
+            status["lynch"] = ("scored", res)
+        return status
 
-    dropped: list[dict] = []
+    counts = {m: dict.fromkeys(STATUSES[m], 0) for m in MODULES}
+    excluded_by_type = {m: {} for m in MODULES}
+    dropped = {m: [] for m in MODULES}
+    results = {m: [] for m in MODULES}
     done = 0
     last_log = time.time()
     with ThreadPoolExecutor(max_workers=args.workers) as pool:
         futures = {pool.submit(work, l): l for l in listings}
         for fut in as_completed(futures):
             listing = futures[fut]
-            counts["listed"] += 1
             try:
-                status, payload = fut.result()
+                out = fut.result()
             except Exception as exc:  # one bad filing should never stop the run
                 log.warning("%s failed: %s", listing.ticker, exc)
-                status, payload = "too_short_or_losses", None
-            counts[status] += 1
-            if status != "scored":
-                dropped.append({"ticker": listing.ticker, "name": listing.name, "reason": status,
-                                **({"type": payload} if status == "excluded_type" else {})})
-            if status == "scored":
-                results.append(payload)
-            elif status == "excluded_type":
-                excluded_examples[payload] = excluded_examples.get(payload, 0) + 1
+                out = {m: ("error", None) for m in MODULES}
+            for m in MODULES:
+                st, payload = out.get(m, ("error", None))
+                counts[m]["listed"] += 1
+                counts[m][st] = counts[m].get(st, 0) + 1
+                if st == "scored":
+                    results[m].append(payload)
+                    continue
+                dropped[m].append({"ticker": listing.ticker, "name": listing.name, "reason": st,
+                                   **({"type": payload} if st == "excluded_type" else {})})
+                if st == "excluded_type":
+                    excluded_by_type[m][payload] = excluded_by_type[m].get(payload, 0) + 1
             done += 1
             if time.time() - last_log > 60:
                 last_log = time.time()
-                log.info("%d/%d done, %d scored; %s", done, len(listings), len(results),
-                         {k: v for k, v in counts.items() if v})
+                log.info("%d/%d done, scored: Buffett %d, Lynch %d", done, len(listings),
+                         len(results["buffett"]), len(results["lynch"]))
                 log.info("HTTP: %s", fetcher.stats)
 
-    meta = {
+    base_meta = {
         "generated_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "runtime_seconds": round(time.time() - started),
         "universe": {"description": "US-listed stocks (NYSE, Nasdaq) with market cap ≥ $300M", "min_market_cap_usd": min_cap},
         "treasury_10y": {"value": treasury, "as_of": treasury_date, "note": treasury_note, "source": "FRED DGS10"},
-        "buffett_indicator": indicator,
-        "counts": {**counts, "excluded_by_type": excluded_examples},
-        "partial": counts["skipped_time_budget"] > 0,
         "http_stats": fetcher.stats,
-        "sources": ["SEC EDGAR XBRL company facts and submissions", "Yahoo Finance / Stooq end-of-day prices", "FRED (DGS10, GDP, NCBEILQ027S)"],
     }
-    payload = write_output(Path(args.out), results, meta)
+    out_dir = Path(args.out)
+    skipped = counts["buffett"].get("skipped_time_budget", 0)
+    payload = write_output(out_dir, results["buffett"], {
+        **base_meta, "buffett_indicator": indicator,
+        "counts": {**counts["buffett"], "excluded_by_type": excluded_by_type["buffett"]},
+        "partial": skipped > 0,
+        "sources": ["SEC EDGAR XBRL company facts and submissions", "Yahoo Finance / Stooq end-of-day prices", "FRED (DGS10, GDP, NCBEILQ027S)"],
+    })
     # Why each listed company is not in the results, so a missing name can be looked up.
-    (Path(args.out) / "buffett_excluded.json").write_text(json.dumps(
-        {"pre_filtered_loss_last_year": prefiltered, "companies": sorted(dropped, key=lambda d: d["ticker"])},
-        separators=(",", ":")))
+    (out_dir / "buffett_excluded.json").write_text(json.dumps(
+        {"companies": sorted(dropped["buffett"], key=lambda d: d["ticker"])}, separators=(",", ":")))
+    lynch_payload = write_lynch_output(out_dir, results["lynch"], {
+        **base_meta,
+        "counts": {**counts["lynch"], "excluded_by_type": excluded_by_type["lynch"]},
+        "partial": skipped > 0,
+        "sources": ["SEC EDGAR XBRL company facts and submissions", "Yahoo Finance / Stooq end-of-day prices"],
+    })
+    (out_dir / "lynch_excluded.json").write_text(json.dumps(
+        {"companies": sorted(dropped["lynch"], key=lambda d: d["ticker"])}, separators=(",", ":")))
     log.info("HTTP: %s", fetcher.stats)
-    if counts["skipped_time_budget"]:
-        log.warning("Time budget reached: %d companies skipped this run", counts["skipped_time_budget"])
-    log.info("Wrote %d companies (%d passed knockouts) in %ds", len(results), payload["counts"]["passed_knockouts"], meta["runtime_seconds"])
-    if not results:
+    if skipped:
+        log.warning("Time budget reached: %d companies skipped this run", skipped)
+    log.info("Buffett: wrote %d companies (%d passed knockouts). Lynch: wrote %d companies. %ds",
+             len(results["buffett"]), payload["counts"]["passed_knockouts"], len(lynch_payload["companies"]),
+             round(time.time() - started))
+    if not results["buffett"] and not results["lynch"]:
         log.error("No companies were scored; check network access to SEC and price sources.")
         return 1
     return 0

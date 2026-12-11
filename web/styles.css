@@ -140,3 +140,11 @@ details.sectors summary::-webkit-details-marker { display: none; }
 .col li a .logo { margin-right: 0; }
 .col li a > span:last-child { min-width: 0; }
 .col .nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* Lynch category chips */
+.chips { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 16px; }
+.chip { font: inherit; font-size: 13.5px; padding: 6px 12px; border: 1px solid var(--line); border-radius: 999px; background: var(--card); cursor: pointer; color: var(--ink); }
+.chip span { color: var(--muted); margin-left: 4px; font-variant-numeric: tabular-nums; }
+.chip:hover { border-color: #b9c3cf; }
+.chip.sel { background: var(--accent); border-color: var(--accent); color: #fff; }
+.chip.sel span { color: #d6e2ee; }

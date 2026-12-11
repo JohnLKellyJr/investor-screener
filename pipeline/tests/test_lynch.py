@@ -1,0 +1,236 @@
+import json
+
+import pytest
+
+from screener import lynch
+from screener.financials import annual_table
+from screener.prices import PriceHistory
+from synth import company, facts_from
+
+
+def flat_prices(price, start=2014, end=2025):
+    return PriceHistory("TEST", price, f"{end}-12-01",
+                        [(f"{y}-{m:02d}-01", price) for y in range(start, end + 1) for m in range(1, 13)], [], "test")
+
+
+def rows_for(**kw):
+    kw.setdefault("start_year", 2014)
+    kw.setdefault("years", 12)
+    return annual_table(facts_from(company(**kw)))
+
+
+def run(rows, pe=15.0, kind="company", sic=3571, ttm=None, mcap=None, **kw):
+    earnings = (ttm or {}).get("net_income") or rows[-1]["net_income"]
+    mcap = mcap or earnings * pe
+    shares = rows[-1]["shares_diluted"]
+    ph = flat_prices(mcap / shares)
+    return lynch.evaluate(lynch.Inputs(ticker="TEST", name="Test Co", kind=kind, rows=rows, price=mcap / shares,
+                                       price_as_of="2025-12-01", market_cap=mcap, price_history=ph, sic=sic,
+                                       ttm=ttm, sector="Test", **kw))
+
+
+# ---------------------------------------------------------------- categories
+
+@pytest.mark.parametrize("growth,category", [(0.02, lynch.SLOW), (0.09, lynch.STALWART), (0.22, lynch.FAST)])
+def test_growth_categories(growth, category):
+    res = run(rows_for(growth=growth, debt=1e9, cash=0.5e9), pe=12)
+    assert res["category"] == category
+    assert res["growth_5y"] == pytest.approx(growth, abs=0.03)  # buybacks lift EPS a little
+
+
+def test_turnaround_when_recent_loss_and_profitable_now():
+    rows = rows_for(growth=0.05, losses=(2024,))
+    res = run(rows, ttm={"net_income": rows[-1]["net_income"], "end": "2026-09-30", "months": 9})
+    assert res["category"] == lynch.TURNAROUND
+    assert res["metrics"][0]["key"] == "recovery_pe"
+    assert any(m["key"] == "survival" for m in res["metrics"])
+
+
+def test_write_down_loss_is_not_a_turnaround():
+    rows = rows_for(growth=0.10)
+    rows[-2]["net_income"] = -1e8          # loss year, but the business made an operating profit
+    assert rows[-2]["operating_income"] > 0
+    assert run(rows)["category"] != lynch.TURNAROUND
+
+
+def test_cyclical_needs_industry_and_swings():
+    rows = rows_for(growth=0.06, losses=())
+    for r, f in zip(rows[-10:], [1, 0.6, 1, 1.3, 0.7, 1, 1.4, 1, 1.2, 1.1]):
+        r["eps_diluted"] *= f
+        r["net_income"] *= f
+    assert run(rows, sic=3312)["category"] == lynch.CYCLICAL
+    assert run(rows, sic=7372)["category"] != lynch.CYCLICAL       # software is not a cyclical industry
+
+
+def test_asset_play_on_net_cash():
+    rows = rows_for(growth=0.03, debt=0, cash=40e9)
+    res = run(rows, pe=8)
+    assert res["category"] == lynch.ASSET
+    assert res["metrics"][0]["key"] == "price_to_tangible_book"
+
+
+def test_banks_are_not_asset_plays_and_use_equity_to_assets():
+    rows = rows_for(growth=0.08, debt=0, cash=40e9)
+    res = run(rows, kind="bank", sic=6022)
+    assert res["category"] != lynch.ASSET
+    keys = {m["key"] for m in res["metrics"]}
+    assert "equity_to_assets" in keys and "debt_to_equity" not in keys and "inventory" not in keys
+
+
+# ---------------------------------------------------------------- price
+
+def test_peg_and_dividend_adjustment():
+    rows = rows_for(growth=0.12, payout=0.5, debt=1e9)
+    res = run(rows, pe=12)
+    g = res["growth_used"]
+    assert res["pe"] == pytest.approx(12)
+    assert res["peg"] == pytest.approx(12 / (g * 100))
+    assert res["peg_dividend_adjusted"] == pytest.approx(12 / ((g + res["dividend_yield"]) * 100))
+    assert res["peg_dividend_adjusted"] < res["peg"]
+
+
+def test_price_rating_follows_peg():
+    rows = rows_for(growth=0.20, payout=0, debt=1e9)
+    assert run(rows, pe=12)["price_rating"] == lynch.UNDER       # PEG ~0.6
+    assert run(rows, pe=25)["price_rating"] == lynch.FAIRLY      # ~1.25
+    assert run(rows, pe=45)["price_rating"] == lynch.OVER        # ~2.25
+
+
+def test_growth_capped_at_25_percent():
+    rows = rows_for(growth=0.45, payout=0, debt=1e9)
+    res = run(rows, pe=20)
+    assert res["growth_used"] == lynch.GROWTH_CAP
+    assert res["peg"] == pytest.approx(20 / 25)
+    growth_pace = next(m for m in res["metrics"] if m["key"] == "growth_pace")
+    assert growth_pace["rating"] == "OK"
+
+
+def test_shrinking_earnings_is_poor_price():
+    rows = rows_for(growth=-0.04, debt=1e9)
+    rows[-1]["equity"] = 6e9   # keep the price above tangible book so it is not an asset play
+    res = run(rows, pe=6, mcap=None)
+    assert res["category"] == lynch.SLOW and res["metrics"][0]["rating"] == "Ideal"  # the dividend yield carries it
+    rows = rows_for(growth=-0.04, payout=0, debt=1e9)
+    rows[-1]["equity"] = 6e9
+    res = run(rows, pe=6)
+    assert res["metrics"][0]["rating"] == "Poor" and res["price_rating"] == lynch.OVER
+
+
+def test_recent_earnings_slump_caps_price():
+    rows = rows_for(growth=0.20, payout=0, debt=1e9)
+    ttm = {"net_income": rows[-1]["net_income"] * 0.7, "end": "2026-09-30", "months": 9}
+    res = run(rows, pe=8, ttm=ttm)
+    assert res["price_rating"] == lynch.FAIRLY and res["recent_earnings_falling"]
+    assert any(w.startswith("Recent earnings falling") for w in res["warnings"])
+
+
+def test_pe_uses_last_twelve_months():
+    rows = rows_for(growth=0.10, debt=1e9)
+    ttm = {"net_income": rows[-1]["net_income"] * 1.1, "end": "2026-09-30", "months": 9}
+    res = run(rows, ttm=ttm, mcap=rows[-1]["net_income"] * 1.1 * 14)
+    assert res["pe"] == pytest.approx(14)
+
+
+# ---------------------------------------------------------------- balance sheet
+
+def test_inventory_faster_than_sales_is_poor():
+    good = run(rows_for(growth=0.10, inventory_growth=0.05))
+    bad = run(rows_for(growth=0.10, inventory_growth=0.25))
+    rating = lambda res: next(m for m in res["metrics"] if m["key"] == "inventory")["rating"]
+    assert rating(good) == "Ideal" and rating(bad) == "Poor"
+
+
+def test_no_inventory_is_not_rated():
+    res = run(rows_for(growth=0.10, inventory_pct=0))
+    assert next(m for m in res["metrics"] if m["key"] == "inventory")["rating"] == "n/a"
+
+
+def test_debt_to_equity_bands():
+    low = run(rows_for(growth=0.10, debt=0.5e9, equity0=20e9))
+    high = run(rows_for(growth=0.10, debt=60e9, equity0=8e9))
+    de = lambda res: next(m for m in res["metrics"] if m["key"] == "debt_to_equity")["rating"]
+    assert de(low) == "Ideal" and de(high) == "Poor"
+
+
+# ---------------------------------------------------------------- verdict and eligibility
+
+def test_verdict_matrix_and_manual_downgrade():
+    rows = rows_for(growth=0.20, payout=0, debt=0.2e9, equity0=20e9, inventory_growth=0.1)
+    res = run(rows, pe=12)
+    assert res["story_grade"] == lynch.STRONG and res["verdict"] == "Lynch buy candidate"
+    res = run(rows, pe=12, overrides={"two_minute_story": "no"})
+    assert res["story_grade"] == lynch.MIXED and res["verdict"] == "Cheap, check the story"
+
+
+def test_eligibility():
+    rows = rows_for(growth=0.1)
+    assert lynch.eligibility(rows, None, "company") is None
+    assert lynch.eligibility(rows, None, "reit") == "excluded_type"
+    assert lynch.eligibility(rows[:4], None, "company") == "too_short"
+    assert lynch.eligibility(rows, {"net_income": -5.0}, "company") == "losing_money"
+    assert lynch.eligibility(rows, None, "utility") is None     # Lynch owned utilities as slow growers
+
+
+def test_sort_key_orders_by_verdict_then_peg():
+    rows = [
+        {"verdict_rank": 2, "peg_dividend_adjusted": 0.5, "story_score": 80, "category": lynch.FAST},
+        {"verdict_rank": 1, "peg_dividend_adjusted": 0.9, "story_score": 70, "category": lynch.FAST},
+        {"verdict_rank": 1, "peg_dividend_adjusted": 0.4, "story_score": 70, "category": lynch.STALWART},
+    ]
+    ordered = sorted(rows, key=lynch.sort_key)
+    assert [r["peg_dividend_adjusted"] for r in ordered] == [0.4, 0.9, 0.5]
+
+
+# ---------------------------------------------------------------- end to end (no network)
+
+def test_run_main_writes_both_modules(tmp_path, monkeypatch):
+    from screener import run as runmod
+    from screener.sec import Listing, Profile
+
+    steady = facts_from(company(start_year=2014, years=12, growth=0.12))
+    loser = company(start_year=2014, years=12, growth=0.12, losses=(2024,))
+    loser_facts = facts_from(loser)
+    listings = [Listing(1, "Steady Co", "STDY", "NYSE"), Listing(2, "Comeback Co", "BACK", "Nasdaq"),
+                Listing(3, "Landlord REIT", "RENT", "NYSE")]
+    profiles = {1: Profile(1, "Steady Co", 3571, "Computers", ["STDY"], True, "2026-02-15"),
+                2: Profile(2, "Comeback Co", 3571, "Computers", ["BACK"], True, "2026-02-15"),
+                3: Profile(3, "Landlord REIT", 6798, "REIT", ["RENT"], True, "2026-02-15")}
+    facts = {1: steady, 2: loser_facts, 3: steady}
+
+    class FakeSEC:
+        def __init__(self, f): pass
+        def listings(self): return listings
+        def profile(self, cik): return profiles.get(cik)
+        def company_facts(self, cik): return facts.get(cik)
+
+    class FakePrices:
+        def __init__(self, f): pass
+        def probe(self): return {"yfinance": "ok"}
+        def history(self, t):
+            ph = flat_prices(50.0)
+            ph.market_cap = 50e9
+            return ph
+
+    class FakeMacro:
+        def __init__(self, f): pass
+        def treasury_10y(self): return (0.045, "2026-12-01")
+        def buffett_indicator(self): return None
+
+    monkeypatch.setattr(runmod, "SEC", FakeSEC)
+    monkeypatch.setattr(runmod, "Prices", FakePrices)
+    monkeypatch.setattr(runmod, "Macro", FakeMacro)
+    monkeypatch.setenv("SEC_USER_AGENT", "test test@example.com")
+    assert runmod.main(["--out", str(tmp_path / "data"), "--cache", str(tmp_path / "cache"), "--workers", "1"]) == 0
+
+    data = tmp_path / "data"
+    b = json.loads((data / "buffett.json").read_text())
+    l = json.loads((data / "lynch.json").read_text())
+    assert [c["ticker"] for c in b["companies"] + b["knocked_out"]] == ["STDY"]
+    assert {c["ticker"] for c in l["companies"]} == {"STDY", "BACK"}
+    assert next(c for c in l["companies"] if c["ticker"] == "BACK")["category"] == lynch.TURNAROUND
+    assert (data / "lynch" / "BACK.json").exists() and (data / "buffett" / "STDY.json").exists()
+    bx = {c["ticker"]: c["reason"] for c in json.loads((data / "buffett_excluded.json").read_text())["companies"]}
+    lx = {c["ticker"]: c["reason"] for c in json.loads((data / "lynch_excluded.json").read_text())["companies"]}
+    assert bx == {"BACK": "too_short_or_losses", "RENT": "excluded_type"}
+    assert lx == {"RENT": "excluded_type"}
+    assert l["counts"]["scored"] == 2 and b["counts"]["scored"] == 1

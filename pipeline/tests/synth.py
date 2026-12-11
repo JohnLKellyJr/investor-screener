@@ -31,12 +31,14 @@ INSTANT_TAGS = {
     "current_liabilities": ("LiabilitiesCurrent", "USD"),
     "cash": ("CashAndCashEquivalentsAtCarryingValue", "USD"),
     "lt_debt_noncurrent": ("LongTermDebtNoncurrent", "USD"),
+    "inventory": ("InventoryNet", "USD"),
 }
 
 
 def company(start_year=2015, years=10, revenue=10e9, growth=0.08, gross_margin=0.55, op_margin=0.30,
             tax=0.21, debt=5e9, cash=4e9, shares=1e9, share_drift=-0.015, capex_pct=0.04, dna_pct=0.035,
-            sbc_pct=0.01, payout=0.6, interest=150e6, equity0=8e9, losses=(), fy_month=12):
+            sbc_pct=0.01, payout=0.6, interest=150e6, equity0=8e9, losses=(), fy_month=12, inventory_pct=0.10,
+            inventory_growth=None):
     """Return {year: {field: value}} for a steady synthetic business."""
     data = {}
     equity = equity0
@@ -60,6 +62,8 @@ def company(start_year=2015, years=10, revenue=10e9, growth=0.08, gross_margin=0
             "operating_cash_flow": ni + rev * dna_pct, "buybacks": max(ni, 0) * 0.3, "sbc": rev * sbc_pct, "dividends": div,
             "equity": equity, "total_assets": equity + debt + 3e9, "current_assets": cash + rev * 0.2,
             "current_liabilities": rev * 0.12, "cash": cash, "lt_debt_noncurrent": debt,
+            "inventory": (revenue * inventory_pct * (1 + (growth if inventory_growth is None else inventory_growth)) ** i
+                          if inventory_pct else None),
         }
     return data
 

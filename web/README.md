@@ -2,7 +2,8 @@
 
 A static page (no build step) that reads the pipeline's JSON.
 
-- `#/` leaderboard: one column per investor (Buffett live, the others "coming soon"), plus the Buffett Indicator and Treasury yield.
+- `#/` leaderboard: one column per investor (Buffett and Lynch live, the others "coming soon"), plus the Buffett Indicator and Treasury yield.
+- `#/lynch` Lynch view: category filter, story × price matrix, sortable table with PEG, P/E and growth. `#/lynch/<TICKER>` shows the category, every check and the history.
 - `#/buffett` module view: the Buffett matrix (click a cell to filter), a sortable, searchable table of every company that passed the knockouts, and the knocked-out list with reasons.
 - `#/buffett/<TICKER>` detail view: knockouts, every metric rated Ideal / OK / Poor with its rule, the three valuation methods, 10-year history and the manual checklist.
 
