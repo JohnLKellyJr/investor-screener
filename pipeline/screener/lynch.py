@@ -41,8 +41,10 @@ MATRIX = {
     (WEAK, OVER): ("Avoid", 7),
 }
 
-STRONG_SCORE = 70
-MIXED_SCORE = 45
+STRONG_SCORE = 80
+MIXED_SCORE = 55
+UNDER_PEG = 0.75          # PEG below this is Undervalued (Lynch: half the growth rate is very positive)
+FAIR_PEG = 1.5
 MIN_YEARS = 5
 SLOW_MAX = 0.05            # EPS growth per year below this: slow grower
 FAST_MIN = 0.15            # at or above this: fast grower
@@ -252,6 +254,13 @@ def evaluate(inp: Inputs) -> dict:
     g_capped = min(g_used, GROWTH_CAP) if g_used is not None else None
     if g_used is not None and g_used > GROWTH_CAP:
         notes.append(f"Growth of {pct(g_used)} a year is capped at {GROWTH_CAP:.0%} for the PEG: Lynch doubted faster growth could last.")
+    if financial and g_capped is not None:
+        sg = sustainable_growth(rows)
+        if sg is not None and g_capped > sg:
+            notes.append(f"Growth for the PEG is capped at {pct(sg)}, the rate this {'bank' if inp.kind == 'bank' else 'insurer'} "
+                         f"can grow from its own profits (return on equity × share of profit kept, last 3 years). Past growth "
+                         f"of {pct(g_capped)} came partly from recovering after 2020 or from raising capital.")
+            g_capped = max(sg, 0.0)
     peg = pe / (g_capped * 100) if (pe and g_capped and g_capped > 0) else None
     total = (max(g_capped or 0, 0) + yld)
     pegy = pe / (total * 100) if (pe and total > 0) else None
@@ -279,10 +288,10 @@ def evaluate(inp: Inputs) -> dict:
         fair = max(tb or 0, net_cash(last)) or None
         fair_rule = "The larger of tangible book value and net cash"
     else:
-        rating = band(pegy, 1.0, 1.5, higher_is_better=False) if pegy is not None else POOR
+        rating = band(pegy, UNDER_PEG, FAIR_PEG, higher_is_better=False) if pegy is not None else POOR
         disp = f"{pegy:.2f}" if pegy is not None else ("Earnings not growing" if pe else "n/a")
         M.append(metric("peg", "PEG, dividend-adjusted: P/E ÷ (growth + yield)", cat, pegy, rating, disp,
-                        "Ideal <1 · OK 1–1.5 · Poor >1.5 (Lynch: half the growth rate is very good, twice is very poor)",
+                        "Ideal <0.75 · OK 0.75–1.5 · Poor >1.5 (Lynch: a P/E of half the growth rate is very positive, equal is fair, twice is very negative)",
                         "Growth is the 10-year rate, so a whole cycle is counted" if category == CYCLICAL else None))
         fair_pe = min(max(total * 100, 0), (GROWTH_CAP + 0.05) * 100)
         if category == CYCLICAL:
@@ -519,6 +528,21 @@ def financial_metrics(inp, rows, earnings):
                     f"{pos:.2f}×" if pos is not None else None,
                     "Ideal <1.5× · OK 1.5–2× · Poor >2× (record earnings at a lender or insurer often don't last)"))
     return M
+
+
+def sustainable_growth(rows):
+    """How fast a bank or insurer can grow without raising capital: return on equity times the
+    share of profit it keeps (3-year averages). None if it can't be measured."""
+    tail = rows[-4:]
+    roes = []
+    for a, b in zip(tail[:-1], tail[1:]):
+        if b.get("net_income") is not None and a.get("equity") and b.get("equity") and a["equity"] > 0 and b["equity"] > 0:
+            roes.append(b["net_income"] / ((a["equity"] + b["equity"]) / 2))
+    ni = sum(r.get("net_income") or 0 for r in tail[1:])
+    div = sum(r.get("dividends") or 0 for r in tail[1:])
+    if not roes or ni <= 0:
+        return None
+    return sum(roes) / len(roes) * max(0.0, 1 - div / ni)
 
 
 def insider_metric(inp):

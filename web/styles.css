@@ -158,3 +158,13 @@ details.sectors summary::-webkit-details-marker { display: none; }
 .avatar.big { width: 64px; height: 64px; border-radius: 14px; font-size: 22px; margin-right: 14px; }
 .col header.inv { display: flex; gap: 10px; align-items: center; }
 .col header.inv > div { min-width: 0; }
+
+/* Where the investors agree */
+.agree-row { grid-template-columns: repeat(5, minmax(180px, 1fr)); margin-bottom: 22px; overflow-x: auto; }
+@media (max-width: 900px) { .agree-row { grid-template-columns: repeat(5, 200px); } }
+.agree { padding: 14px; }
+.agree .nm { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 130px; }
+.agree ul { list-style: none; padding: 0; margin: 12px 0 0; display: grid; gap: 8px; }
+.agree li a { display: flex; align-items: center; gap: 8px; color: var(--ink); }
+.agree li a:hover { text-decoration: none; }
+.agree li .avatar { width: 28px; height: 28px; border-radius: 7px; font-size: 11px; }

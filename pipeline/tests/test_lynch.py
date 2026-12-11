@@ -341,3 +341,13 @@ def test_insider_zip_parsing():
            '<a href="https://www.sec.gov/files/x/2026q3_form345.zip">'
     assert zip_links(html) == ["https://www.sec.gov/files/x/2026q3_form345.zip",
                                "https://www.sec.gov/files/structureddata/data/insider-transactions-data-sets/2025q4_form345.zip"]
+
+
+def test_bank_growth_capped_at_sustainable_rate():
+    rows = rows_for(growth=0.20, payout=0.5)
+    for r in rows:
+        r["equity"] = r["net_income"] / 0.10          # ROE 10%, keeps half: sustainable growth ~5%
+    bank = run(rows, kind="bank", sic=6022, pe=10)
+    assert bank["growth_used"] == pytest.approx(0.05, abs=0.01)
+    assert any("sustainable" in n or "own profits" in n for n in bank["notes"])
+    assert run(rows, pe=10)["growth_used"] > 0.15     # an ordinary company is not capped
