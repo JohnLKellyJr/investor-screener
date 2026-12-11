@@ -14,7 +14,7 @@ This module sits beside the classic Buffett module and is never blended with it.
 
 ## Universe
 
-US stocks with a market cap of at least **$50M** (`young_buffett_min_market_cap_usd` in `config/universe.yaml`), with at least 5 years of 10-K data. Banks, insurers, REITs, utilities and SPACs are left out: Graham's current-asset tests don't fit their balance sheets. Below $50M, data and trading get too thin.
+US stocks with a market cap of at least **$50M** (`young_buffett_min_market_cap_usd` in `config/universe.yaml`), with at least 5 years of 10-K data. Banks, insurers, lenders, brokers, funds and BDCs (SIC 6000–6231 and 6700–6799, or no SIC code), REITs, utilities and SPACs are left out: Graham's current-asset tests don't fit their balance sheets. Below $50M, data and trading get too thin.
 
 ## Tests (bargain score, 0–100)
 
@@ -47,8 +47,11 @@ Each flag is a reason a cheap stock may stay cheap:
 |---|---|
 | Net-net bargain | Price ≤ 0.67× NCAV and at most 1 trap flag |
 | Graham bargain | Bargain score ≥ 75, no trap flags, P/E ≤ 12 |
-| Cheap, check the traps | Net-net or score ≥ 60, with trap flags |
-| Cheap enough to watch | Score ≥ 50 |
+| Likely value trap | Cheap, but 2 or more trap flags (for example, a cash-rich biotech that loses money and burns cash) |
+| Cheap, check the traps | Cheap, score ≥ 60, 1 trap flag |
+| Cheap enough to watch | Cheap, score ≥ 50 |
 | Not a bargain | Everything else |
+
+"Cheap" means a net-net, a P/E of 15 or less, or (with no earnings) a price below 0.8× tangible book.
 
 The list sorts by verdict, then fewest trap flags, then highest score, then lowest price ÷ NCAV. The detail page also shows the **Graham number** (√(22.5 × earnings × tangible book), the most Graham's defensive investor would pay) and a checklist of questions the screen can't answer (catalyst, quality of current assets, off-balance-sheet debts, trading volume).

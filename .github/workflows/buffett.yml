@@ -53,6 +53,8 @@ jobs:
           git add data/
           if git diff --cached --quiet; then echo "No changes"; exit 0; fi
           git commit -m "Update screener data $(date -u +%Y-%m-%d)"
+          # Another run may have pushed data meanwhile; this run's data is newer, so it wins.
+          git pull --rebase -X theirs origin main || { git rebase --abort; git pull --no-rebase -X ours origin main; }
           git push
 
       - name: Build site

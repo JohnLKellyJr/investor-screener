@@ -37,8 +37,11 @@ VERDICTS = {
     "Graham bargain": 2,
     "Cheap, check the traps": 3,
     "Cheap enough to watch": 4,
-    "Not a bargain": 5,
+    "Likely value trap": 5,
+    "Not a bargain": 6,
 }
+CHEAP_PE = 15             # above this P/E a stock is not cheap on earnings, whatever its book value
+CHEAP_PTB_NO_EARNINGS = 0.8  # with no earnings, cheap only if well below tangible book
 
 MANUAL_CHECKS = [
     "Why is it this cheap? Is there a catalyst (buyback, sale, activist, liquidation) that would close the gap?",
@@ -64,10 +67,19 @@ class Inputs:
     restatements: list | None = None
 
 
-def eligibility(rows, kind) -> str | None:
-    """None when the company can be scored, otherwise the reason it can't. Banks, insurers and
-    other financials are left out: their balance sheets have no current assets in Graham's sense."""
-    if kind in ("bank", "insurer", "reit", "utility", "spac"):
+def is_financial_sic(sic) -> bool:
+    """Lenders, brokers, funds and BDCs: SIC 6000–6231 and 6700–6799, or no SIC code at all
+    (business development companies and closed-end funds usually have none)."""
+    if sic is None:
+        return True
+    return 6000 <= sic <= 6231 or 6700 <= sic <= 6799
+
+
+def eligibility(rows, kind, sic=0) -> str | None:
+    """None when the company can be scored, otherwise the reason it can't. Banks, insurers,
+    lenders, funds and other financials are left out: their balance sheets have no current
+    assets in Graham's sense."""
+    if kind in ("bank", "insurer", "reit", "utility", "spac") or is_financial_sic(sic):
         return "excluded_type"
     if len(rows or []) < MIN_YEARS:
         return "too_short"
@@ -207,13 +219,17 @@ def evaluate(inp: Inputs) -> dict:
     flags = trap_flags(inp, ten)
     net_net = p_ncav is not None and p_ncav <= NET_NET
     pe_ok = pe is not None and pe <= 12
+    cheap = net_net or (pe is not None and pe <= CHEAP_PE) or (pe is None and p_tb is not None and p_tb <= CHEAP_PTB_NO_EARNINGS)
     if net_net and len(flags) <= 1:
         verdict = "Net-net bargain"
     elif s >= BARGAIN_SCORE and not flags and pe_ok:
         verdict = "Graham bargain"
-    elif (net_net or s >= CHEAP_SCORE) and flags:
+    elif cheap and len(flags) >= 2:
+        # e.g. a cash-rich biotech that loses money and burns cash: cheap on paper, cash shrinking
+        verdict = "Likely value trap"
+    elif cheap and s >= CHEAP_SCORE and flags:
         verdict = "Cheap, check the traps"
-    elif s >= WATCH_SCORE:
+    elif cheap and s >= WATCH_SCORE:
         verdict = "Cheap enough to watch"
     else:
         verdict = "Not a bargain"

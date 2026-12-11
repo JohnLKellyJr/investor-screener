@@ -38,13 +38,28 @@ def test_traps_are_flagged_and_demote():
     res = yb.evaluate(inputs(rows, mcap=60))
     names = [f.split(":")[0] for f in res["flags"]]
     assert {"Shrinking sales", "Losing money", "Burning cash", "Diluting shareholders"} <= set(names)
-    assert res["verdict"] == "Cheap, check the traps"
+    assert res["verdict"] == "Likely value trap"
 
 
 def test_eligibility():
     assert yb.eligibility([1] * 5, "bank") == "excluded_type"
     assert yb.eligibility([1] * 4, "company") == "too_short"
     assert yb.eligibility([1] * 5, "company") is None
+    assert yb.eligibility([1] * 5, "company", None) == "excluded_type"     # BDCs and funds have no SIC
+    assert yb.eligibility([1] * 5, "company", 6162) == "excluded_type"     # mortgage lender
+    assert yb.eligibility([1] * 5, "company", 6282) is None                # asset manager
+    assert yb.eligibility([1] * 5, "company", 2834) is None
+
+
+def test_one_flag_is_check_the_traps_and_high_pe_is_not_cheap():
+    rows = [row(2016 + i) for i in range(10)]
+    rows[-1] = row(2025, fcf=-5)
+    rows[-2] = row(2024, fcf=-5)
+    res = yb.evaluate(inputs(rows, mcap=100))          # P/E 10, one flag (burning cash), not a net-net
+    assert [f.split(":")[0] for f in res["flags"]] == ["Burning cash"]
+    assert res["verdict"] == "Cheap, check the traps"
+    rich = [row(2016 + i, ni=1.0) for i in range(10)]   # P/E 100 at a 0.33x book price
+    assert yb.evaluate(inputs(rich, mcap=100))["verdict"] == "Not a bargain"
 
 
 def test_total_liabilities_derived_from_assets_minus_equity():

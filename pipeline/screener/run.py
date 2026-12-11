@@ -251,7 +251,7 @@ def write_young_output(out_dir: Path, results: list[dict], meta: dict) -> dict:
         **meta,
         "counts": {**meta.get("counts", {}), "verdicts": verdicts, "net_nets": sum(1 for r in rows if r.get("net_net"))},
         "verdict_order": list(young_buffett.VERDICTS),
-        "top10": [r["ticker"] for r in rows if r["verdict_rank"] <= 2][:10],
+        "top10": [r["ticker"] for r in rows if r["verdict_rank"] <= 3][:10],
         "sectors": SECTORS,
         "companies": rows,
     }
@@ -416,7 +416,7 @@ def main(argv=None) -> int:
             status["buffett"] = ("excluded_type", prof.kind)
         if prof.kind in ("reit", "spac"):
             status["lynch"] = ("excluded_type", prof.kind)
-        if young_buffett.eligibility([None] * young_buffett.MIN_YEARS, prof.kind):
+        if young_buffett.eligibility([None] * young_buffett.MIN_YEARS, prof.kind, prof.sic):
             status["young"] = ("excluded_type", prof.kind)
         if len(status) == len(MODULES):
             return status
@@ -439,7 +439,7 @@ def main(argv=None) -> int:
             if reason:
                 status["lynch"] = (reason, None)
         if "young" not in status:
-            reason = young_buffett.eligibility(rows, prof.kind)
+            reason = young_buffett.eligibility(rows, prof.kind, prof.sic)
             if reason:
                 status["young"] = (reason, None)
         if len(status) == len(MODULES):
