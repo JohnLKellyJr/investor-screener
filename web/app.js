@@ -6,11 +6,11 @@
   const DATA_BASES = ["data/", "../data/"];
   const MODULES = [
     { key: "buffett", name: "Warren Buffett", style: "Wonderful company at a fair price", live: true,
-      photo: "Warren_Buffett_at_the_2015_SelectUSA_Investment_Summit_(cropped).jpg", hue: 210 },
-    { key: "lynch", name: "Peter Lynch", style: "Growth at a reasonable price", live: true, hue: 150 },
-    { key: "druckenmiller", name: "Stan Druckenmiller", style: "Top-down macro (+ Soros flag)", hue: 25 },
-    { key: "dalio", name: "Ray Dalio", style: "All Weather regimes", photo: "Ray_Dalio_Sept_23_2017_NYC.jpg", hue: 280 },
-    { key: "camillo", name: "Chris Camillo", style: "Social arbitrage (experimental)", hue: 340 },
+      photoFile: "img/investors/buffett.jpg", color: "#1fd1b2" },
+    { key: "lynch", name: "Peter Lynch", style: "Growth at a reasonable price", live: true, photoFile: "img/investors/lynch.jpg", color: "#ffb547" },
+    { key: "druckenmiller", name: "Stan Druckenmiller", style: "Top-down macro (+ Soros flag)", color: "#ff7a59" },
+    { key: "dalio", name: "Ray Dalio", style: "All Weather regimes", color: "#8b7cf6" },
+    { key: "camillo", name: "Chris Camillo", style: "Social arbitrage (experimental)", color: "#ff5fa2" },
   ];
   // To use your own photo, put it in web/img/investors/ and set photoFile: "img/investors/<name>.jpg"
   // (and photoCredit: "who took it") on the investor above.
@@ -25,7 +25,7 @@
     const initials = m.name.split(" ").map((w) => w[0]).join("").slice(0, 2);
     const src = m.photoFile ? m.photoFile : m.photo ? COMMONS(m.photo, big ? 160 : 80) : null;
     const img = src ? `<img src="${esc(src)}" alt="" loading="lazy" onerror="this.remove()">` : "";
-    return `<span class="avatar${big ? " big" : ""}" style="--hue:${m.hue}" aria-hidden="true">${esc(initials)}${img}</span>`;
+    return `<span class="avatar${big ? " big" : ""}" style="--accent-bg:${m.color}" aria-hidden="true">${esc(initials)}${img}</span>`;
   }
   function photoCredit(key) {
     const m = MODULES.find((x) => x.key === key);
@@ -190,7 +190,7 @@
       ${d ? marketCards(d) : ""}
       <div class="grid board">${cols}</div>
       <p class="note">Buffett column: Wonderful companies (quality score 80+) that passed every knockout, best price first. Lynch column: strong stories (score 70+) that are undervalued or fairly priced, best story first; P/Es under 6 are left out until you check why they are so cheap.${state.hidden.size ? ` Hiding ${state.hidden.size} sector(s); change this on a module page.` : ""}</p>
-      <p class="note">Investor photos are freely licensed images from Wikimedia Commons where one exists (credits on each investor's page); the others show initials.</p>`;
+`;
   }
 
   // ------------------------------------------------------------------ Buffett module view
