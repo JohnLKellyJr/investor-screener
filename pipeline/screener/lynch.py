@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from .sectors import sector_group
 from .buffett import IDEAL, NA, OK, POINTS, POOR, _clean, band, cagr, median, median_pe, metric, money, pct, smoothed_cagr
 
 SLOW, STALWART, FAST, CYCLICAL, TURNAROUND, ASSET = (
@@ -45,6 +46,12 @@ STRONG_SCORE = 80
 MIXED_SCORE = 55
 UNDER_PEG = 0.75          # PEG below this is Undervalued (Lynch: half the growth rate is very positive)
 FAIR_PEG = 1.5
+# Financial companies (banks, insurers, lenders, asset managers) run on borrowed money and the credit
+# cycle, so the market always prices them at a lower P/E: in our data the median financial P/E is about
+# half the rest of the market's, and over the long run it is about two-thirds. Judged on the plain PEG
+# they look like bargains all the time and crowd out everything else, so their PEG bands and fair P/E
+# are scaled by this factor: Undervalued <0.5, Fairly priced 0.5-1.0.
+FIN_PE_FACTOR = 2 / 3
 MIN_YEARS = 5
 SLOW_MAX = 0.05            # EPS growth per year below this: slow grower
 FAST_MIN = 0.15            # at or above this: fast grower
@@ -229,6 +236,7 @@ def evaluate(inp: Inputs) -> dict:
     ten = rows[-10:]
     last = rows[-1]
     financial = inp.kind in ("bank", "insurer")
+    fin_sector = financial or sector_group(inp.sic) == "Financials"
     notes, warnings = [], []
 
     eps, eps_label = eps_series(rows)
@@ -288,12 +296,20 @@ def evaluate(inp: Inputs) -> dict:
         fair = max(tb or 0, net_cash(last)) or None
         fair_rule = "The larger of tangible book value and net cash"
     else:
-        rating = band(pegy, UNDER_PEG, FAIR_PEG, higher_is_better=False) if pegy is not None else POOR
+        f = FIN_PE_FACTOR if fin_sector else 1.0
+        under, fair_peg = UNDER_PEG * f, FAIR_PEG * f
+        rating = band(pegy, under, fair_peg, higher_is_better=False) if pegy is not None else POOR
         disp = f"{pegy:.2f}" if pegy is not None else ("Earnings not growing" if pe else "n/a")
-        M.append(metric("peg", "PEG, dividend-adjusted: P/E ÷ (growth + yield)", cat, pegy, rating, disp,
-                        "Ideal <0.75 · OK 0.75–1.5 · Poor >1.5 (Lynch: a P/E of half the growth rate is very positive, equal is fair, twice is very negative)",
-                        "Growth is the 10-year rate, so a whole cycle is counted" if category == CYCLICAL else None))
-        fair_pe = min(max(total * 100, 0), (GROWTH_CAP + 0.05) * 100)
+        rule = (f"Ideal <{under:.2g} · OK {under:.2g}–{fair_peg:.2g} · Poor >{fair_peg:.2g} (Lynch: a P/E of half the growth rate is very positive, "
+                "equal is fair, twice is very negative)")
+        peg_note = "Growth is the 10-year rate, so a whole cycle is counted" if category == CYCLICAL else None
+        if fin_sector:
+            rule += ". Stricter for financial companies, which always trade at lower P/Es"
+            peg_note = ("Financial company: the bands are two-thirds of the usual ones, because lenders, insurers and "
+                        "asset managers always trade at lower P/Es than other businesses (their profits ride on borrowed "
+                        "money and the credit cycle).")
+        M.append(metric("peg", "PEG, dividend-adjusted: P/E ÷ (growth + yield)", cat, pegy, rating, disp, rule, peg_note))
+        fair_pe = min(max(total * 100, 0), (GROWTH_CAP + 0.05) * 100) * f
         if category == CYCLICAL:
             normal = median([r.get("net_income") for r in ten])
             base = min(earnings, normal) if (normal and normal > 0) else earnings
@@ -302,6 +318,8 @@ def evaluate(inp: Inputs) -> dict:
         else:
             fair = earnings * fair_pe if fair_pe else None
             fair_rule = f"Last-12-months net income × fair P/E ({fair_pe:.0f} = growth + yield, in %)"
+        if fin_sector:
+            fair_rule += ", × 2/3 for a financial company"
     if category in (TURNAROUND, ASSET):
         M.append(metric("peg_plain", "PEG (for reference)", cat, peg, NA, f"{peg:.2f}" if peg is not None else None,
                         "Not used for this category: growth from a loss year or a cash pile says little"))

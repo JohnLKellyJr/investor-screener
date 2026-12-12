@@ -43,6 +43,7 @@ P/E = market value ÷ last-12-months net income. If that net income rose more th
 
 - Banks and insurers: growth is also capped at their **sustainable growth rate**, return on equity × share of profit kept (3-year averages). A lender can't grow faster than its capital for long, and past growth often came from the 2020 recovery.
 - Undervalued needs a PEG under 0.75, between Lynch's "half the growth rate is very positive" (0.5) and "equal is fair" (1), so only clear bargains count.
+- **Financial companies** (banks, insurers, lenders, brokers, asset managers: SIC 6000–6499 and 6700–6799) use bands two-thirds the size: Undervalued under **0.5**, Fairly priced 0.5–1.0, and two-thirds of the usual fair P/E. Their profits ride on borrowed money and the credit cycle, so the market always prices them lower: in December 2026 the median financial P/E in our data was 12, against 24 for everything else. On the normal bands 13 of the 15 Lynch buys were financials.
 - Growth is the lower of the 5- and 10-year EPS growth rates (3-year averages at the ends if a year was a loss), capped at **25%** for the PEG: Lynch doubted faster growth could last.
 - Price is capped at **Fairly priced** when last-12-months earnings are more than 20% below the last annual report (a cheap PEG on shrinking earnings), and for cyclicals whose earnings are more than 1.6× their 10-year median (a low P/E at the peak is a trap).
 - Shown for reference: P/E against the company's own 10-year median P/E (Ideal < 0.9×, OK 0.9–1.25×, Poor > 1.25×), and a **Lynch fair value**: earnings × fair P/E, where fair P/E = growth + yield (in %), capped at 30. Cyclicals use the lower of recent and 10-year median earnings; turnarounds use 10-year median earnings × 15; asset plays use the larger of tangible book and net cash.
@@ -108,3 +109,8 @@ The screen can't judge these; answer them per ticker in `config/lynch_overrides.
 ## Data
 
 SEC EDGAR XBRL (10-K and 10-Q), end-of-day prices and market value from Yahoo Finance. The Buffett and Lynch modules share one daily run: each company's data is fetched once and scored by both.
+
+## Featured lists and the summary box
+
+- The leaderboard's top 10 for each stock column holds at most **3 companies from one sector**, and "Where the investors agree" at most 2 of its 5. The full tables on each page keep every company.
+- Every stock that at least one investor rates a buy or close to one (Buffett: Strong buy, Buy zone, Watchlist, Cigar butt; Lynch: Lynch buy, Good stock fair price, Cheap check the story; Young Buffett: the top four verdicts) gets an **In short** box on its pages: one line on what the business is, each investor's verdict side by side, up to four reasons it scores well and up to four catches (warnings, trap flags, Poor-rated checks, and a credit-cycle caution for financial companies). Nothing is averaged.

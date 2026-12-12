@@ -162,6 +162,21 @@
   }
 
   // ------------------------------------------------------------------ leaderboard
+  // Featured top 10: at most 3 from one sector, so one cheap sector (often banks and insurers)
+  // cannot fill the list. The full tables on each investor's page still show everything.
+  const TOP_PER_SECTOR = 3;
+  function featured(list, n = 10, perSector = TOP_PER_SECTOR) {
+    const per = {}, out = [];
+    for (const c of list) {
+      const g = c.sector_group || "Other";
+      if ((per[g] || 0) >= perSector) continue;
+      per[g] = (per[g] || 0) + 1;
+      out.push(c);
+      if (out.length === n) break;
+    }
+    return out;
+  }
+
   async function renderLeaderboard() {
     const [d, ly, yb, dr] = await Promise.all([loadBuffett(), loadLynch(), loadYoung(), loadDruck()]);
     const agree = consensus(d, ly, dr, yb);
@@ -170,7 +185,7 @@
       const head = `<header class="inv">${avatar(m.key)}<div><a href="#/${m.href || m.key}">${esc(m.name)}</a><div class="style">${esc(m.style)}</div></div></header>`;
       if (m.key === "buffett" && d) {
         const byTicker = Object.fromEntries(d.companies.map((c) => [c.ticker, c]));
-        const top = d.companies.filter((c) => c.verdict_rank <= 3 && visible(c)).slice(0, 10).map((c) => c.ticker);
+        const top = featured(d.companies.filter((c) => c.verdict_rank <= 3 && visible(c))).map((c) => c.ticker);
         const items = top.map((t, i) => {
           const c = byTicker[t];
           return `<li><a href="#/buffett/${encodeURIComponent(t)}"><span class="rank">${i + 1}</span>
@@ -180,14 +195,14 @@
           <ol>${items || `<li class="empty muted small" style="padding:16px">No wonderful companies passed today.</li>`}</ol></section>`;
       }
       if (m.key === "young" && yb) {
-        const top = yb.companies.filter((c) => c.verdict_rank <= 3 && visible(c)).slice(0, 10);
+        const top = featured(yb.companies.filter((c) => c.verdict_rank <= 3 && visible(c)));
         const items = top.map((c, i) => `<li><a href="#/young-buffett/${encodeURIComponent(c.ticker)}"><span class="rank">${i + 1}</span>
             ${logo(c.ticker)}<span><span class="tk">${esc(c.ticker)}</span> ${youngPill(c.verdict)}<span class="nm">${(c.flags || []).length ? "⚠ " + esc(c.flags[0]) + " · " : c.net_net ? "Net-net · " : ""}P/E ${num(c.pe, 1)} · ${money(c.market_cap)}</span></span></a></li>`).join("");
         return `<section class="card col">${head}
           <ol>${items || `<li class="empty muted small" style="padding:16px">No bargains without trap flags today.</li>`}</ol></section>`;
       }
       if (m.key === "lynch" && ly) {
-        const top = ly.companies.filter((c) => c.verdict_rank <= 2 && !c.too_cheap && visible(c)).slice(0, 10);
+        const top = featured(ly.companies.filter((c) => c.verdict_rank <= 2 && !c.too_cheap && visible(c)));
         const items = top.map((c, i) => `<li><a href="#/lynch/${encodeURIComponent(c.ticker)}"><span class="rank">${i + 1}</span>
             ${logo(c.ticker)}<span><span class="tk">${esc(c.ticker)}</span> ${brief(lynchPill(c.verdict))}<span class="nm">${esc(c.category)} · PEG ${pegText(c)}</span></span></a></li>`).join("");
         return `<section class="card col">${head}
@@ -211,7 +226,7 @@
         <div class="lb-main">${d ? marketCards(d) : ""}<div class="grid board">${cols}</div></div>
         ${agree}
       </div>
-      <p class="note">Buffett column: Wonderful companies (quality score 80+) that passed every knockout, best price first. Young Buffett column: net-nets, Graham bargains, then cheap stocks with one trap flag (shown), from US stocks over $50M. Lynch column: strong stories (score 80+) that are undervalued or fairly priced, best story first; P/Es under 6 are left out until you check why they are so cheap. Druckenmiller column: markets (ETFs, gold, T-bills, bitcoin) with a macro tailwind and a rising price, then those with a rising price alone.${state.hidden.size ? ` Hiding ${state.hidden.size} sector(s); change this on a module page.` : ""}</p>
+      <p class="note">Buffett column: Wonderful companies (quality score 80+) that passed every knockout, best price first. Young Buffett column: net-nets, Graham bargains, then cheap stocks with one trap flag (shown), from US stocks over $50M. Lynch column: strong stories (score 80+) that are undervalued or fairly priced, best story first; P/Es under 6 are left out until you check why they are so cheap. Druckenmiller column: markets (ETFs, gold, T-bills, bitcoin) with a macro tailwind and a rising price, then those with a rising price alone. Each stock column shows at most 3 companies from one sector, so cheap banks and insurers can't fill a list; the full tables keep them all.${state.hidden.size ? ` Hiding ${state.hidden.size} sector(s); change this on a module page.` : ""}</p>
 `;
   }
 
@@ -240,13 +255,13 @@
       if (views[t]) views[t].list.push({ key: "druckenmiller", level: 1, href: "#/druckenmiller/holdings", rank: 3,
         pill: `<span class="pill good" title="In Duquesne Family Office's latest 13F">Owns it${o.weight != null ? " · " + pct(o.weight, 1) : ""}</span>` });
     });
-    const top = Object.values(views)
+    const ranked = Object.values(views)
       .filter((v) => v.list.length >= 2 && v.list.some((x) => x.level === 2) && visible(v))
       .sort((a, b) => b.list.filter((x) => x.level === 2).length - a.list.filter((x) => x.level === 2).length
         || b.list.reduce((s, x) => s + x.level, 0) - a.list.reduce((s, x) => s + x.level, 0)
         || a.list.reduce((s, x) => s + x.rank, 0) - b.list.reduce((s, x) => s + x.rank, 0)
-        || a.ticker.localeCompare(b.ticker))
-      .slice(0, 5);
+        || a.ticker.localeCompare(b.ticker));
+    const top = featured(ranked, 5, 2);   // at most 2 of the 5 from one sector
     const rows = top.map((v, i) => {
       const buys = v.list.filter((x) => x.level === 2).length;
       return `<li>
@@ -260,7 +275,7 @@
         <header><span class="agree-badge">★ Consensus</span><h2>Where the investors agree</h2>
           <p>Top ${top.length} stocks that one investor rates a buy and another rates a buy or highly.</p></header>
         <ol>${rows}</ol>
-        <p class="agree-foot">Each investor's own verdict is shown; nothing is averaged. "Highly" means Buffett's Watchlist, Lynch's Watchlist or "Cheap, check the story", Young Buffett's "Cheap, check the traps", or Druckenmiller owning it (latest 13F). The number is how many investors rate it well.</p>
+        <p class="agree-foot">Each investor's own verdict is shown; nothing is averaged. "Highly" means Buffett's Watchlist, Lynch's Watchlist or "Cheap, check the story", Young Buffett's "Cheap, check the traps", or Druckenmiller owning it (latest 13F). The number is how many investors rate it well. At most 2 of the 5 come from one sector.</p>
       </aside>`;
   }
 
@@ -376,6 +391,26 @@
   }
 
   // ------------------------------------------------------------------ company detail
+  // Plain-English summary for stocks at least one investor rates good or close to good (built by the pipeline).
+  const SUMMARY_LINK = { buffett: "#/buffett/", lynch: "#/lynch/", young: "#/young-buffett/" };
+  function summaryBox(c) {
+    const s = c.summary;
+    if (!s) return "";
+    const pill = (v) => v.verdict === "Knocked out" ? '<span class="pill bad">Knocked out</span>'
+      : v.module === "buffett" ? verdictPill(v.verdict) : v.module === "lynch" ? lynchPill(v.verdict) : youngPill(v.verdict);
+    const views = s.views.map((v) => `<a class="sum-view" href="${SUMMARY_LINK[v.module]}${encodeURIComponent(c.ticker)}">${avatar(v.module)}<span>${esc(v.name)}</span>${pill(v)}</a>`).join("");
+    const list = (xs, cls, mark) => `<ul class="sum-list ${cls}">${xs.map((x) => `<li><span class="mark">${mark}</span>${esc(x)}</li>`).join("")}</ul>`;
+    return `<section class="card summary-box" aria-label="Summary">
+      <div class="sum-top"><span class="sum-badge">In short</span><p class="sum-head">${esc(s.headline)} <b>${esc(s.verdict_line)}</b></p></div>
+      <div class="sum-views">${views}</div>
+      <div class="sum-cols">
+        <div><h3>Why it scores well</h3>${list(s.good, "good", "✓")}</div>
+        <div><h3>The catch</h3>${list(s.catch, "catch", "!")}</div>
+      </div>
+      <p class="muted small sum-foot">A screen, not advice: each investor's verdict is shown as it is, never averaged. Read the latest annual report before buying.</p>
+    </section>`;
+  }
+
   async function renderDetail(ticker) {
     await Promise.all([loadBuffett(), loadLynch(), loadDruck()]);
     const c = state.details[ticker] || (state.details[ticker] = await fetchJSON("buffett/" + encodeURIComponent(ticker) + ".json"));
@@ -427,6 +462,7 @@
         <div style="text-align:right">${c.passed_knockouts ? verdictPill(c.verdict, "verdict") : `<span class="pill bad verdict">Knocked out</span>`}
           <div class="muted small" style="margin-top:6px">${price(c.price)} · ${money(c.market_cap)} market cap · ${fmtDate(c.price_as_of)}</div></div>
       </div>
+      ${summaryBox(c)}
       ${(c.warnings || []).map((w) => `<div class="warn">⚠ ${esc(w)}</div>`).join("")}
       <div class="grid stats">
         <div class="card stat"><div class="label">Quality score</div><div class="value">${c.quality_score.toFixed(0)} / 100</div><div class="sub">${esc(c.quality_grade)} · 80+ is Wonderful</div></div>
@@ -633,6 +669,7 @@
         <div style="text-align:right">${lynchPill(c.verdict, "verdict")}
           <div class="muted small" style="margin-top:6px">${price(c.price)} · ${money(c.market_cap)} market cap · ${fmtDate(c.price_as_of)}</div></div>
       </div>
+      ${summaryBox(c)}
       ${(c.warnings || []).map((w) => `<div class="warn">⚠ ${esc(w)}</div>`).join("")}
       <div class="grid stats">
         <div class="card stat"><div class="label">Lynch category</div><div class="value" style="font-size:22px">${esc(c.category)}</div><div class="sub">${esc(c.category_reason)}</div></div>
@@ -799,6 +836,7 @@
         <div style="text-align:right">${youngPill(c.verdict, "verdict")}${c.net_net ? ' <span class="pill good verdict">Net-net</span>' : ""}
           <div class="muted small" style="margin-top:6px">${price(c.price)} · ${money(c.market_cap)} market cap · ${fmtDate(c.price_as_of)}</div></div>
       </div>
+      ${summaryBox(c)}
       ${flags.map((w) => `<div class="warn">⚠ ${esc(w)}</div>`).join("")}
       <div class="grid stats">
         <div class="card stat"><div class="label">Bargain score</div><div class="value">${c.score.toFixed(0)} / 100</div><div class="sub">Cheapness 50% · safety 30% · small size 20%</div></div>

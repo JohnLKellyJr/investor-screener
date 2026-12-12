@@ -27,6 +27,7 @@ from .macro import FRED_HOSTS, Macro
 from .prices import PRICE_HOSTS, PRICE_RETRIES, PRICE_TIMEOUTS, Prices
 from .insiders import Insiders
 from .sec import SEC, SEC_HOSTS
+from . import summary
 from .sectors import SECTORS, sector_group
 
 log = logging.getLogger("screener")
@@ -152,6 +153,27 @@ def summary_row(res: dict) -> dict:
     }
 
 
+TOP_N = 10
+TOP_PER_SECTOR = 3   # the featured top 10 holds at most this many from one sector; the full table keeps all
+
+
+def featured(rows: list[dict], ok) -> list[str]:
+    """Top-10 tickers in sort order, at most TOP_PER_SECTOR from one sector, so one cheap sector
+    (often banks and insurers) cannot fill the whole list."""
+    out, per = [], {}
+    for r in rows:
+        if not ok(r):
+            continue
+        g = r.get("sector_group") or "Other"
+        if per.get(g, 0) >= TOP_PER_SECTOR:
+            continue
+        per[g] = per.get(g, 0) + 1
+        out.append(r["ticker"])
+        if len(out) == TOP_N:
+            break
+    return out
+
+
 QUALITY_ORDER = {"Wonderful": 0, "Good/Fair": 1, "Fails": 2}
 PRICE_ORDER = {"Amazing price": 0, "Fair price": 1, "Full price": 2}
 
@@ -189,7 +211,7 @@ def write_output(out_dir: Path, results: list[dict], meta: dict) -> dict:
         "question": "Is this a wonderful company, and is it at a fair price?",
         **meta,
         "counts": {**meta.get("counts", {}), "passed_knockouts": len(passed), "knocked_out": len(failed), "verdicts": verdict_counts},
-        "top10": [r["ticker"] for r in rows if r["verdict_rank"] <= 3][:10],
+        "top10": featured(rows, lambda r: r["verdict_rank"] <= 3),
         "sectors": SECTORS,
         "companies": rows,
         "knocked_out": knocked,
@@ -219,7 +241,7 @@ def write_lynch_output(out_dir: Path, results: list[dict], meta: dict) -> dict:
         "counts": {**meta.get("counts", {}), "verdicts": verdicts, "categories": lynch.category_counts(rows)},
         "categories": lynch.CATEGORIES,
         "category_blurbs": lynch.CATEGORY_BLURB,
-        "top10": [r["ticker"] for r in rows if r["verdict_rank"] <= 2 and not r.get("too_cheap")][:10],
+        "top10": featured(rows, lambda r: r["verdict_rank"] <= 2 and not r.get("too_cheap")),
         "sectors": SECTORS,
         "companies": rows,
     }
@@ -263,7 +285,7 @@ def write_young_output(out_dir: Path, results: list[dict], meta: dict) -> dict:
         **meta,
         "counts": {**meta.get("counts", {}), "verdicts": verdicts, "net_nets": sum(1 for r in rows if r.get("net_net"))},
         "verdict_order": list(young_buffett.VERDICTS),
-        "top10": [r["ticker"] for r in rows if r["verdict_rank"] <= 3][:10],
+        "top10": featured(rows, lambda r: r["verdict_rank"] <= 3),
         "sectors": SECTORS,
         "companies": rows,
     }
@@ -560,6 +582,7 @@ def main(argv=None) -> int:
                   "Not writing results, so the last good data stays on the site. Try again later.", worst * 100)
         log.info("HTTP: %s", fetcher.stats)
         return 1
+    log.info("Summary boxes for %d companies", summary.attach(results))
     out_dir = Path(args.out)
     skipped = counts["buffett"].get("skipped_time_budget", 0)
     payload = write_output(out_dir, results["buffett"], {
