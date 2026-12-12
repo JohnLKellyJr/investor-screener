@@ -1,21 +1,22 @@
-"""100-Bagger module: small companies with the traits of stocks that went up 100-fold.
+"""Compounders module: small companies that could grow 10-fold in 10–15 years.
 
-Follows docs/modules/hundred_bagger.md. Every threshold is in this file. Based on Christopher
-Mayer's "100 Baggers" (2015), which studied the 365 US stocks that returned 100-to-1 from 1962
-to 2014, building on Thomas Phelps's "100 to 1 in the Stock Market" (1972). Inputs are the same
+Follows docs/modules/compounders.md. Every threshold is in this file. The traits come from
+Christopher Mayer's "100 Baggers" (2015), which studied the 365 US stocks that returned 100-to-1
+from 1962 to 2014 (after Thomas Phelps's "100 to 1 in the Stock Market", 1972). The same traits
+drive smaller multi-baggers, so the target here is a more realistic 10×. Inputs are the same
 annual table, last-12-months figures, price and market cap the other modules use, plus the
 shares officers and directors reported owning (SEC Forms 3, 4 and 5). No extra price calls.
 
 What it looks for, in Mayer's words:
-- Start small: "acorns grow into oak trees." The median 100-bagger began at about $500M.
+- Start small: "acorns grow into oak trees." Mayer's 100-baggers typically began small, around $500M.
 - High returns on capital, kept up for years: the business can reinvest and still earn a lot.
 - Growth in sales and earnings per share, from that reinvestment.
 - "The twin engines": earnings growth plus a higher P/E later. A reasonable P/E today leaves
   room for the second engine; a sky-high one can work against you.
 - Owner-operators: managers with a big stake act like owners.
-- Then "buy right and hold on": a 100-bagger takes about 20–25 years at 20–25% a year.
+- Then "buy right and hold on": 10× in 12 years is about 21% a year; in 15 years, about 17%.
 
-It is a hunting list, not a buy list. Most stocks on it will not go up 100-fold.
+It is a hunting list, not a buy list. Most stocks on it will not go up 10-fold.
 """
 from __future__ import annotations
 
@@ -27,24 +28,24 @@ from .lynch import big_drops, is_cyclical_industry
 from .young_buffett import is_financial_sic
 
 MIN_YEARS = 6               # five full years of growth
-MAX_CAP = 10_000_000_000    # above this, 100× means a $1 trillion company; not scored
+MAX_CAP = 10_000_000_000    # above this, 10× means a company worth $100B+; not scored
 SMALL_CAP = 1_000_000_000
 MID_CAP = 2_000_000_000
 
 CANDIDATE_SCORE = 75
 COMPOUNDER_SCORE = 65
-GROWTH_CAP = 0.40           # "years to 100×" uses at most this growth rate
-YEARS_FOR_TARGET = 20       # 100× in 20 years needs about 26% a year
+GROWTH_CAP = 0.40           # "years to 10×" uses at most this growth rate
+TARGET = 10                 # 10× in 10–15 years needs about 17–26% a year
 
 CATEGORY_WEIGHTS = {"Start small": 10, "Return on capital": 25, "Growth engine": 30, "Price": 15, "Owners and balance sheet": 20}
 
 VERDICTS = {
-    "100-bagger candidate": 1,
+    "Compounder candidate": 1,
     "Compounder in the making": 2,
     "Great engine, wait for price": 3,
     "Fast grower, returns unproven": 4,
     "Off your list": 5,
-    "Not a 100-bagger setup": 6,
+    "Not a compounder setup": 6,
 }
 
 # Industries on the owner's avoid list (fashion and clothing moats; housing; cyclicals).
@@ -56,7 +57,7 @@ MANUAL_CHECKS = [
     "Can it keep reinvesting most of its profits at these returns for 10+ years, or is the growth bought with acquisitions?",
     "Is there a moat (brand, network, low cost, switching costs) that protects those returns from competitors?",
     "Is the founder or a big shareholder still running it? Check the proxy statement (DEF 14A) for insider ownership.",
-    "Could I hold through a 50% drop? Most 100-baggers had several. Mayer: \"buy right and hold on\".",
+    "Could I hold through a 50% drop? Most big winners had several. Mayer: \"buy right and hold on\".",
 ]
 
 
@@ -99,7 +100,7 @@ def off_list_reason(sic) -> str | None:
         return "Fashion and clothing"
     if _in(sic, HOUSING_SIC):
         return "Housing"
-    if is_cyclical_industry(sic) and int(sic) != 3674:   # semiconductors kept: many past 100-baggers
+    if is_cyclical_industry(sic) and int(sic) != 3674:   # semiconductors kept: many past compounders
         return "Cyclical industry"
     return None
 
@@ -116,12 +117,12 @@ def invested_capital(r) -> float | None:
     return r["equity"] + (r.get("total_debt") or 0) - (r.get("cash") or 0)
 
 
-def years_to_100x(g) -> float | None:
-    """Years for a 100-fold gain if earnings grow at g a year and the P/E stays where it is."""
+def years_to_10x(g) -> float | None:
+    """Years for a 10-fold gain if earnings grow at g a year and the P/E stays where it is."""
     if g is None or g < 0.03:
         return None
     g = min(g, GROWTH_CAP)
-    return math.log(100) / math.log(1 + g)
+    return math.log(TARGET) / math.log(1 + g)
 
 
 def red_flags(inp: Inputs, rows, roic) -> list[str]:
@@ -174,7 +175,7 @@ def evaluate(inp: Inputs) -> dict:
     cat = "Start small"
     M.append(metric("size", "Market cap", cat, mcap,
                     NA if mcap is None else IDEAL if mcap <= SMALL_CAP else OK if mcap <= MID_CAP else POOR,
-                    money(mcap), "Ideal ≤$1B · OK ≤$2B · Poor above (the median 100-bagger started near $500M)"))
+                    money(mcap), "Ideal ≤$1B · OK ≤$2B · Poor above (Mayer's 100-baggers typically started near $500M)"))
 
     cat = "Return on capital"
     roic_med = median(roic[-5:])
@@ -236,7 +237,7 @@ def evaluate(inp: Inputs) -> dict:
     else:
         nd_val, nd_rating, nd_disp = None, POOR, f"Net debt {money(net_debt)}, no operating profit"
     M.append(metric("net_debt", "Net debt ÷ operating profit", cat, nd_val, nd_rating, nd_disp,
-                    "Ideal ≤1× · OK ≤3× · Poor above (debt can end the ride before the 20 years are up)"))
+                    "Ideal ≤1× · OK ≤3× · Poor above (debt can end the ride before the 10–15 years are up)"))
     sh = [r.get("shares_diluted") for r in rows[-4:]]
     dil = cagr(sh[0], sh[-1], len(sh) - 1) if (len(sh) >= 2 and sh[0] and sh[-1]) else None
     M.append(metric("dilution", "Share count change (3 years, per year)", cat, dil,
@@ -248,12 +249,12 @@ def evaluate(inp: Inputs) -> dict:
     flags = red_flags(inp, rows, roic)
     off = off_list_reason(inp.sic)
     g_for_years = min([g for g in (rev_g, eps_g) if g is not None], default=None)
-    yrs = years_to_100x(g_for_years)
+    yrs = years_to_10x(g_for_years)
     engines = bool(roic_med and roic_med >= 0.15 and rev_g and rev_g >= 0.12 and eps_g and eps_g >= 0.10)
     if off:
         verdict = "Off your list"
     elif engines and s >= CANDIDATE_SCORE and pe is not None and pe <= 25 and mcap and mcap <= MID_CAP and not flags:
-        verdict = "100-bagger candidate"
+        verdict = "Compounder candidate"
     elif (s >= COMPOUNDER_SCORE and roic_med and roic_med >= 0.12 and rev_g and rev_g >= 0.08
           and pe is not None and pe <= 35 and len(flags) <= 1):
         verdict = "Compounder in the making"
@@ -262,13 +263,13 @@ def evaluate(inp: Inputs) -> dict:
     elif rev_g is not None and rev_g >= 0.20:
         verdict = "Fast grower, returns unproven"
     else:
-        verdict = "Not a 100-bagger setup"
+        verdict = "Not a compounder setup"
 
     notes = []
     if off:
         notes.append(f"{off}: an industry you said you avoid, so it is kept off the top lists whatever it scores.")
     return {
-        "module": "hundred_bagger",
+        "module": "compounders",
         "ticker": inp.ticker, "name": inp.name, "exchange": inp.exchange, "sector": inp.sector, "kind": inp.kind,
         "price": inp.price, "price_as_of": inp.price_as_of, "market_cap": mcap,
         "latest_fiscal_year": last.get("fy"), "years_of_data": len(rows),
@@ -276,8 +277,8 @@ def evaluate(inp: Inputs) -> dict:
         "flags": flags, "off_list": off, "twin_engines": engines,
         "roic": roic_med, "revenue_growth": rev_g, "eps_growth": eps_g, "pe": pe, "gross_margin": gm,
         "insider_pct": next((m["value"] for m in M if m["key"] == "insider_ownership"), None),
-        "years_to_100x": yrs, "growth_used": min(g_for_years, GROWTH_CAP) if g_for_years is not None else None,
-        "target_cap": mcap * 100 if mcap else None,
+        "years_to_10x": yrs, "growth_used": min(g_for_years, GROWTH_CAP) if g_for_years is not None else None,
+        "target_cap": mcap * TARGET if mcap else None,
         "manual_checklist": [{"question": q, "answer": None} for q in MANUAL_CHECKS],
         "notes": notes, "warnings": [],
         "history": [{
@@ -316,7 +317,7 @@ def sort_key(row: dict):
 
 def summary_row(res: dict) -> dict:
     keys = ("ticker", "name", "exchange", "sector", "kind", "price", "market_cap", "score", "verdict", "verdict_rank",
-            "roic", "revenue_growth", "eps_growth", "pe", "gross_margin", "insider_pct", "years_to_100x", "off_list", "twin_engines")
+            "roic", "revenue_growth", "eps_growth", "pe", "gross_margin", "insider_pct", "years_to_10x", "off_list", "twin_engines")
     row = {k: res.get(k) for k in keys}
     row["sector_group"] = res.get("sector_group", "Other")
     row["flag_count"] = len(res.get("flags") or [])
