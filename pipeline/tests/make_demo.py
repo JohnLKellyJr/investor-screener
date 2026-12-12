@@ -17,6 +17,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from screener import buffett, druckenmiller as dm, lynch, young_buffett  # noqa: E402
 from screener.financials import annual_table  # noqa: E402
 from screener.prices import PriceHistory  # noqa: E402
+from screener import summary  # noqa: E402
 from screener.run import write_druckenmiller_output, write_lynch_output, write_output, write_young_output  # noqa: E402
 from screener.sectors import SECTORS  # noqa: E402
 from synth import company, facts_from  # noqa: E402
@@ -72,6 +73,7 @@ def main(out: str) -> None:
                 exchange="NYSE", sector="Demo sector"))
             yres["sector_group"] = group
             young_results.append(yres)
+    summary.attach({"buffett": results, "lynch": lynch_results, "young": young_results})
     write_output(Path(out), results, {
         "demo": True, "generated_at": "2025-12-01T12:00:00+00:00",
         "universe": {"description": "Demo: 20 fictional companies", "min_market_cap_usd": 3e8},

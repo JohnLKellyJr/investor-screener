@@ -355,3 +355,17 @@ def test_bank_growth_capped_at_sustainable_rate():
     assert bank["growth_used"] == pytest.approx(0.05, abs=0.01)
     assert any("sustainable" in n or "own profits" in n for n in bank["notes"])
     assert run(rows, pe=10)["growth_used"] > 0.15     # an ordinary company is not capped
+
+
+def test_financial_sector_has_stricter_peg_bands():
+    # An asset manager (SIC 6282, kind "company") with a PEG of ~0.6: Undervalued for a normal
+    # company, only Fairly priced for a financial, whose P/Es always run lower.
+    rows = rows_for(growth=0.20, payout=0, debt=1e9)
+    assert run(rows, pe=12)["price_rating"] == lynch.UNDER
+    fin = run(rows, pe=12, sic=6282)
+    assert fin["price_rating"] == lynch.FAIRLY
+    peg = next(m for m in fin["metrics"] if m["key"] == "peg")
+    assert "financial" in peg["rule"].lower() and peg["note"]
+    assert run(rows, pe=8, sic=6282)["price_rating"] == lynch.UNDER   # PEG ~0.4 < 0.5
+    # fair value uses two-thirds of the usual fair P/E
+    assert fin["fair_value"] == pytest.approx(run(rows, pe=12)["fair_value"] * 2 / 3)
