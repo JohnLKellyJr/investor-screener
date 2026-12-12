@@ -10,6 +10,8 @@
     { key: "young", name: "Young Buffett", style: "1956–69: cheap, small, overlooked", live: true,
       photoFile: "img/investors/young_buffett.jpg", color: "#3aa0ff", href: "young-buffett" },
     { key: "lynch", name: "Peter Lynch", style: "Growth at a reasonable price", live: true, photoFile: "img/investors/lynch.jpg", color: "#ffb547" },
+    { key: "hundred", name: "100-Baggers", style: "Small, high-return compounders (Mayer)", live: true,
+      photoFile: "img/investors/hundred_bagger.jpg", initials: "100", color: "#7bd44a", href: "100-baggers" },
     { key: "druckenmiller", name: "Stan Druckenmiller", style: "Liquidity and macro trends (+ Soros flag)", live: true, photoFile: "img/investors/druckenmiller.jpg", color: "#ff7a59" },
     { key: "dalio", name: "Ray Dalio", style: "All Weather regimes", color: "#8b7cf6" },
     { key: "camillo", name: "Chris Camillo", style: "Social arbitrage (experimental)", color: "#ff5fa2" },
@@ -24,7 +26,7 @@
   function avatar(key, big) {
     const m = MODULES.find((x) => x.key === key);
     if (!m) return "";
-    const initials = m.name.split(" ").map((w) => w[0]).join("").slice(0, 2);
+    const initials = m.initials || m.name.split(" ").map((w) => w[0]).join("").slice(0, 2);
     const src = m.photoFile ? m.photoFile : m.photo ? COMMONS(m.photo, big ? 160 : 80) : null;
     const img = src ? `<img src="${esc(src)}" alt="" loading="lazy" onerror="this.remove()">` : "";
     return `<span class="avatar${big ? " big" : ""}" style="--accent-bg:${m.color}" aria-hidden="true">${esc(initials)}${img}</span>`;
@@ -178,8 +180,8 @@
   }
 
   async function renderLeaderboard() {
-    const [d, ly, yb, dr] = await Promise.all([loadBuffett(), loadLynch(), loadYoung(), loadDruck()]);
-    const agree = consensus(d, ly, dr, yb);
+    const [d, ly, yb, dr, hb] = await Promise.all([loadBuffett(), loadLynch(), loadYoung(), loadDruck(), loadHundred()]);
+    const agree = consensus(d, ly, dr, yb, hb);
     if (!d && !ly && !dr) return emptyState();
     const cols = MODULES.map((m) => {
       const head = `<header class="inv">${avatar(m.key)}<div><a href="#/${m.href || m.key}">${esc(m.name)}</a><div class="style">${esc(m.style)}</div></div></header>`;
@@ -201,6 +203,13 @@
         return `<section class="card col">${head}
           <ol>${items || `<li class="empty muted small" style="padding:16px">No bargains without trap flags today.</li>`}</ol></section>`;
       }
+      if (m.key === "hundred" && hb) {
+        const top = featured(hb.companies.filter((c) => c.verdict_rank <= 2 && visible(c)));
+        const items = top.map((c, i) => `<li><a href="#/100-baggers/${encodeURIComponent(c.ticker)}"><span class="rank">${i + 1}</span>
+            ${logo(c.ticker)}<span><span class="tk">${esc(c.ticker)}</span> ${hundredPill(c.verdict, "", true)}<span class="nm">ROIC ${pct(c.roic, 0)} · sales +${pct(c.revenue_growth, 0)} · ${money(c.market_cap)}</span></span></a></li>`).join("");
+        return `<section class="card col">${head}
+          <ol>${items || `<li class="empty muted small" style="padding:16px">No small compounders at a sensible price today.</li>`}</ol></section>`;
+      }
       if (m.key === "lynch" && ly) {
         const top = featured(ly.companies.filter((c) => c.verdict_rank <= 2 && !c.too_cheap && visible(c)));
         const items = top.map((c, i) => `<li><a href="#/lynch/${encodeURIComponent(c.ticker)}"><span class="rank">${i + 1}</span>
@@ -221,18 +230,18 @@
           <div class="empty">${m.live ? "No data yet" : "Coming soon"}</div></section>`;
     }).join("");
     app.innerHTML = `<h1>Leaderboard</h1>
-      <p class="lede">Each column is one investor's rules applied to US stocks over $300M ($50M for Young Buffett), or for Druckenmiller, to whole markets: stocks, bonds, T-bills, gold, currencies and bitcoin. Columns are never blended. Click a column or ticker for the reasoning.</p>
+      <p class="lede">Each column is one investor's rules applied to US stocks over $300M ($50M for Young Buffett and 100-Baggers), or for Druckenmiller, to whole markets: stocks, bonds, T-bills, gold, currencies and bitcoin. Columns are never blended. Click a column or ticker for the reasoning.</p>
       <div class="lb-layout${agree ? "" : " solo"}">
         <div class="lb-main">${d ? marketCards(d) : ""}<div class="grid board">${cols}</div></div>
         ${agree}
       </div>
-      <p class="note">Buffett column: Wonderful companies (quality score 80+) that passed every knockout, best price first. Young Buffett column: net-nets, Graham bargains, then cheap stocks with one trap flag (shown), from US stocks over $50M. Lynch column: strong stories (score 80+) that are undervalued or fairly priced, best story first; P/Es under 6 are left out until you check why they are so cheap. Druckenmiller column: markets (ETFs, gold, T-bills, bitcoin) with a macro tailwind and a rising price, then those with a rising price alone. Each stock column shows at most 3 companies from one sector, so cheap banks and insurers can't fill a list; the full tables keep them all.${state.hidden.size ? ` Hiding ${state.hidden.size} sector(s); change this on a module page.` : ""}</p>
+      <p class="note">Buffett column: Wonderful companies (quality score 80+) that passed every knockout, best price first. Young Buffett column: net-nets, Graham bargains, then cheap stocks with one trap flag (shown), from US stocks over $50M. 100-Baggers column: small companies ($50M–$10B) with high returns on capital, fast sales and earnings growth and a P/E of 35 or less, candidates first; housing, fashion and cyclical industries are left out. Lynch column: strong stories (score 80+) that are undervalued or fairly priced, best story first; P/Es under 6 are left out until you check why they are so cheap. Druckenmiller column: markets (ETFs, gold, T-bills, bitcoin) with a macro tailwind and a rising price, then those with a rising price alone. Each stock column shows at most 3 companies from one sector, so cheap banks and insurers can't fill a list; the full tables keep them all.${state.hidden.size ? ` Hiding ${state.hidden.size} sector(s); change this on a module page.` : ""}</p>
 `;
   }
 
   // Where the investors agree: stocks that one investor rates a buy and at least one other rates
   // a buy or highly. Each investor's own verdict is shown; nothing is blended into one score.
-  function consensus(d, ly, dr, yb) {
+  function consensus(d, ly, dr, yb, hb) {
     if (!d || !ly) return "";
     const views = {};
     const add = (t, row, key, level, href, pill) => {
@@ -249,6 +258,10 @@
     ((yb && yb.companies) || []).forEach((c) => {
       const level = c.verdict_rank <= 2 ? 2 : c.verdict_rank === 3 ? 1 : 0;
       if (level) add(c.ticker, c, "young", level, "#/young-buffett/" + encodeURIComponent(c.ticker), youngPill(c.verdict));
+    });
+    ((hb && hb.companies) || []).forEach((c) => {
+      const level = c.verdict_rank <= 2 ? 2 : c.verdict_rank === 3 ? 1 : 0;
+      if (level) add(c.ticker, c, "hundred", level, "#/100-baggers/" + encodeURIComponent(c.ticker), hundredPill(c.verdict, "", true));
     });
     // Druckenmiller rates markets, not stocks; his actual 13F holdings count as a supporting view.
     Object.entries((dr && dr.owned) || {}).forEach(([t, o]) => {
@@ -275,7 +288,7 @@
         <header><span class="agree-badge">★ Consensus</span><h2>Where the investors agree</h2>
           <p>Top ${top.length} stocks that one investor rates a buy and another rates a buy or highly.</p></header>
         <ol>${rows}</ol>
-        <p class="agree-foot">Each investor's own verdict is shown; nothing is averaged. "Highly" means Buffett's Watchlist, Lynch's Watchlist or "Cheap, check the story", Young Buffett's "Cheap, check the traps", or Druckenmiller owning it (latest 13F). The number is how many investors rate it well. At most 2 of the 5 come from one sector.</p>
+        <p class="agree-foot">Each investor's own verdict is shown; nothing is averaged. "Highly" means Buffett's Watchlist, Lynch's Watchlist or "Cheap, check the story", Young Buffett's "Cheap, check the traps", 100-Baggers' "Great engine, wait for price", or Druckenmiller owning it (latest 13F). The number is how many investors rate it well. At most 2 of the 5 come from one sector.</p>
       </aside>`;
   }
 
@@ -860,6 +873,175 @@
       </div>`;
   }
 
+  // ------------------------------------------------------------------ 100-Baggers (Christopher Mayer)
+  const HUNDRED_TONE = { "100-bagger candidate": "good", "Compounder in the making": "good", "Great engine, wait for price": "mid",
+    "Fast grower, returns unproven": "mid", "Off your list": "neutral", "Not a 100-bagger setup": "bad" };
+  const HUNDRED_SHORT = { "100-bagger candidate": "Candidate", "Compounder in the making": "Compounder" };
+  const hundredPill = (v, cls = "", short = false) => `<span class="pill ${HUNDRED_TONE[v] || "neutral"} ${cls}">${esc((short && HUNDRED_SHORT[v]) || v || "–")}</span>`;
+
+  async function loadHundred() {
+    if (state.hundred === undefined) state.hundred = (await fetchJSON("hundred_bagger.json")) || null;
+    return state.hundred;
+  }
+
+  async function renderHundred(keepSectorsOpen) {
+    const d = await loadHundred();
+    const crumbs = `<div class="crumbs"><a href="#/">Leaderboard</a> / 100-Baggers</div>`;
+    if (!d) {
+      app.innerHTML = `${crumbs}<div class="card empty-state"><h2>No 100-Bagger data yet</h2>
+        <p class="muted">It appears after the next pipeline run (click "Run workflow" in GitHub Actions).</p></div>`;
+      return;
+    }
+    const counts = {};
+    d.companies.filter(visible).forEach((c) => { counts[c.verdict] = (counts[c.verdict] || 0) + 1; });
+    const order = d.verdict_order || Object.keys(HUNDRED_TONE);
+    const chips = [`<button class="chip ${state.hundredFilter ? "" : "sel"}" data-v="">All <span>${d.companies.filter(visible).length}</span></button>`]
+      .concat(order.map((v) => `<button class="chip ${state.hundredFilter === v ? "sel" : ""}" data-v="${esc(v)}">${esc(v)} <span>${counts[v] || 0}</span></button>`)).join("");
+    const c = d.counts || {};
+    const v = c.verdicts || {};
+    app.innerHTML = `${crumbs}
+      <h1 class="co">${avatar("hundred", true)}<span>100-Baggers <span class="muted" style="font-weight:500">after Christopher Mayer and Thomas Phelps</span></span></h1>
+      <p class="lede">${esc(d.question)} Mayer studied the 365 US stocks that returned 100-to-1 between 1962 and 2014. Most started small, earned high returns on capital for years, reinvested those profits to grow sales and earnings per share, and were bought at a P/E that left room to rise: earnings growth and a higher multiple, the "twin engines". This is a hunting list, not a buy list. <a href="https://github.com/JohnLKellyJr/investor-screener/blob/main/docs/modules/hundred_bagger.md" target="_blank" rel="noopener">Read the rules</a>.</p>
+      <div class="grid stats">
+        <div class="card stat"><div class="label">Stocks scored</div><div class="value">${d.companies.length}</div><div class="sub">${esc((d.universe || {}).description || "")}</div></div>
+        <div class="card stat"><div class="label">Both engines running</div><div class="value">${c.twin_engines ?? 0}</div><div class="sub">ROIC 15%+, sales growth 12%+ and EPS growth 10%+ a year</div></div>
+        <div class="card stat"><div class="label">Candidates and compounders</div><div class="value">${(v["100-bagger candidate"] || 0) + (v["Compounder in the making"] || 0)}</div><div class="sub">${v["100-bagger candidate"] || 0} candidate${(v["100-bagger candidate"] || 0) === 1 ? "" : "s"} under $2B with no red flags</div></div>
+        <div class="card stat"><div class="label">Data updated</div><div class="value" style="font-size:20px">${fmtDate(d.generated_at)}</div><div class="sub">SEC filings and insider reports, end-of-day prices</div></div>
+      </div>
+      <div class="card section playbook"><h2>How to use a list like this</h2><ul>
+        <li><b>It takes time.</b> 100× in 20 years is about 26% a year. Mayer's 100-baggers took about 26 years on average. "Buy right and hold on."</li>
+        <li><b>Expect big drops.</b> Most fell 50% or more at some point along the way. Size positions so you can hold through that.</li>
+        <li><b>Look for owner-operators.</b> Founders and managers with a big stake think long term. The screen counts what officers and directors reported owning; check the proxy statement too.</li>
+        <li><b>Most won't make it.</b> Own several, add to the ones whose engines keep running, and sell when returns on capital fade, not when the price wobbles.</li></ul></div>
+      <h2>Verdicts</h2>
+      <div class="chips">${chips}</div>
+      <div class="card section">
+        <div class="toolbar">
+          <input id="q" type="search" placeholder="Search ticker or name" value="${esc(state.hundredSearch || "")}">
+          ${sectorPicker(d)}
+          <span class="muted small" id="count"></span>
+        </div>
+        <div class="table-wrap"><table id="tbl"><thead><tr>
+          <th>#</th><th class="sortable" data-sort="ticker">Company</th><th>Verdict</th>
+          <th class="sortable num" data-sort="score">Score</th>
+          <th class="sortable num" data-sort="roic" title="Return on invested capital, 5-year median">ROIC</th>
+          <th class="sortable num" data-sort="revenue_growth" title="Revenue growth per year, last 5 years">Sales growth</th>
+          <th class="sortable num" data-sort="eps_growth" title="Earnings per share growth per year, last 5 years">EPS growth</th>
+          <th class="sortable num" data-sort="pe">P/E</th>
+          <th class="sortable num" data-sort="insider_pct" title="Owned by officers and directors (from their SEC filings in the last year; a lower bound)">Insiders own</th>
+          <th class="sortable num" data-sort="market_cap">Market cap</th></tr></thead><tbody></tbody></table></div>
+        <p class="note">Within each verdict, stocks with the fewest red flags come first, then the highest score (start small 10%, return on capital 25%, growth 30%, price 15%, owners and balance sheet 20%). Banks, insurers, REITs and utilities are left out because return on capital doesn't fit them. "Off your list" holds housing, fashion and clothing, and cyclical industries (oil, mining, metals, chemicals, autos, airlines and similar), which you said you avoid; semiconductors are kept.</p>
+      </div>`;
+    app.querySelectorAll(".chip").forEach((b) => b.addEventListener("click", () => { state.hundredFilter = b.dataset.v || null; renderHundred(); }));
+    document.getElementById("q").addEventListener("input", (e) => { state.hundredSearch = e.target.value; fillHundred(d); });
+    app.querySelectorAll("th.sortable").forEach((th) => th.addEventListener("click", () => {
+      const key = th.dataset.sort;
+      const asc = ["ticker", "pe", "market_cap"].includes(key);
+      state.hundredSort = state.hundredSort && state.hundredSort.key === key ? { key, dir: -state.hundredSort.dir } : { key, dir: asc ? 1 : -1 };
+      fillHundred(d);
+    }));
+    wireSectorPicker((open) => { renderHundred(open); });
+    if (keepSectorsOpen) { const det = app.querySelector("details.sectors"); if (det) det.open = true; }
+    fillHundred(d);
+  }
+
+  function fillHundred(d) {
+    let rows = d.companies.filter((c) => matches(c, state.hundredSearch || "") && visible(c) && (!state.hundredFilter || c.verdict === state.hundredFilter));
+    if (state.hundredSort) {
+      const { key, dir } = state.hundredSort;
+      rows = rows.slice().sort((a, b) => {
+        const x = a[key], y = b[key];
+        if (x == null) return 1;
+        if (y == null) return -1;
+        return (x > y ? 1 : x < y ? -1 : 0) * dir;
+      });
+    }
+    document.getElementById("count").textContent = `${rows.length} of ${d.companies.length} companies`;
+    const tb = document.querySelector("#tbl tbody");
+    tb.innerHTML = rows.slice(0, 400).map((c, i) => `<tr class="link" data-t="${esc(c.ticker)}">
+      <td class="muted small">${i + 1}</td>
+      <td><div class="co">${logo(c.ticker)}<div><b>${esc(c.ticker)}</b> <span class="muted small">${esc(c.name)}</span><div class="muted small">${esc(c.sector_group || "")}</div></div></div></td>
+      <td>${hundredPill(c.verdict)}${c.off_list ? ` <span class="pill neutral">${esc(c.off_list)}</span>` : ""}${(c.flags || []).map((f) => ` <span class="pill mid" title="Red flag">${esc(f)}</span>`).join("")}</td>
+      <td class="num">${c.score.toFixed(0)}<span class="bar"><i style="width:${Math.max(0, Math.min(100, c.score))}%"></i></span></td>
+      <td class="num">${pct(c.roic, 0)}</td>
+      <td class="num">${pct(c.revenue_growth, 0)}</td>
+      <td class="num">${pct(c.eps_growth, 0)}</td>
+      <td class="num">${num(c.pe, 1)}</td>
+      <td class="num">${pct(c.insider_pct, 0)}</td>
+      <td class="num">${money(c.market_cap)}</td></tr>`).join("") || `<tr><td colspan="10" class="muted">No companies match.</td></tr>`;
+    tb.querySelectorAll("tr.link").forEach((tr) => tr.addEventListener("click", () => { location.hash = "#/100-baggers/" + encodeURIComponent(tr.dataset.t); }));
+  }
+
+  async function renderHundredDetail(ticker) {
+    await Promise.all([loadHundred(), loadBuffett(), loadLynch(), loadDruck()]);
+    state.hundredDetails = state.hundredDetails || {};
+    const c = state.hundredDetails[ticker] || (state.hundredDetails[ticker] = await fetchJSON("hundred_bagger/" + encodeURIComponent(ticker) + ".json"));
+    const crumbs = `<div class="crumbs"><a href="#/">Leaderboard</a> / <a href="#/100-baggers">100-Baggers</a> / ${esc(ticker)}</div>`;
+    if (!c) {
+      app.innerHTML = `${crumbs}<div class="card empty-state"><h2>${esc(ticker)} is not in today's 100-Bagger results</h2>
+        <p class="muted" id="why">It may be under $50M or over $10B, a bank, insurer, REIT or utility, have fewer than 6 years of data, or be missing price data.</p></div>`;
+      const ex = state.hundredExcluded || (state.hundredExcluded = await fetchJSON("hundred_bagger_excluded.json"));
+      const why = document.getElementById("why");
+      if (ex && why) {
+        const REASONS = {
+          no_10k: "No 10-K annual data in SEC filings (often a foreign company filing 20-F reports, or a fund).",
+          excluded_type: "Excluded: banks, insurers, lenders, funds, REITs, utilities and SPACs, where return on capital doesn't fit.",
+          too_short: "Fewer than 6 years of annual data (5 years of growth are needed).",
+          too_big: "Market cap is over $10B: a 100-fold gain would make it a $1 trillion company.",
+          no_price: "No price data was available today.",
+          below_min_cap: "Market cap is under $50M.",
+          skipped_time_budget: "Not reached before today's run hit its time limit.",
+        };
+        const hit = (ex.companies || []).find((x) => x.ticker === ticker);
+        why.textContent = hit ? (REASONS[hit.reason] || hit.reason) : "Not listed on NYSE or Nasdaq as common stock in SEC's ticker list.";
+      }
+      return;
+    }
+    const groups = [];
+    c.metrics.forEach((m) => { if (!groups.includes(m.category)) groups.push(m.category); });
+    const metricRows = groups.map((g) => `<tr class="cat"><td colspan="4">${esc(g)}</td></tr>` +
+      c.metrics.filter((m) => m.category === g).map((m) => `<tr>
+        <td>${esc(m.label)}${m.note ? `<div class="note">${esc(m.note)}</div>` : ""}</td>
+        <td class="num">${esc(m.display)}</td><td>${ratingPill(m.rating)}</td><td class="rule">${esc(m.rule)}</td></tr>`).join("")).join("");
+    const hist = c.history.map((h) => `<tr><td>${h.fy}</td><td class="num">${money(h.revenue)}</td><td class="num">${money(h.net_income)}</td>
+      <td class="num">${h.eps == null ? "–" : "$" + h.eps.toFixed(2)}</td><td class="num">${pct(h.roic, 0)}</td><td class="num">${money(h.invested_capital)}</td></tr>`).join("");
+    const manual = c.manual_checklist.map((m) => `<li><span class="mark">?</span><div>${esc(m.question)}</div></li>`).join("");
+    const edgar = c.latest_10k_url || (c.cik ? `https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&CIK=${c.cik}&type=10-K` : null);
+    const proxy = c.cik ? `https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&CIK=${c.cik}&type=DEF+14A` : null;
+    const buff = state.buffett && state.buffett.companies.concat(state.buffett.knocked_out || []).find((x) => x.ticker === c.ticker);
+    const lyn = state.lynch && state.lynch.companies.find((x) => x.ticker === c.ticker);
+    const flags = (c.flags || []).concat(c.warnings || []);
+    const yrs = c.years_to_100x;
+    app.innerHTML = `${crumbs}
+      <div class="head">
+        <div><h1 class="co">${logo(c.ticker, true)}<span>${esc(c.name)} <span class="muted" style="font-weight:500">${esc(c.ticker)}</span></span></h1>
+          <div class="muted small">${esc(c.exchange)}${c.sector ? " · " + esc(c.sector) : ""} · ${c.years_of_data} years of SEC data · FY${c.latest_fiscal_year}${edgar ? ` · <a href="${esc(edgar)}" target="_blank" rel="noopener">${c.latest_10k_url ? "Latest 10-K (annual report)" : "10-K filings"}</a>` : ""}${proxy ? ` · <a href="${esc(proxy)}" target="_blank" rel="noopener">Proxy statements (insider ownership)</a>` : ""}${buff ? ` · <a href="#/buffett/${encodeURIComponent(c.ticker)}">Buffett's view</a> ${buff.passed_knockouts ? verdictPill(buff.verdict) : '<span class="pill bad">Knocked out</span>'}` : ""}${lyn ? ` · <a href="#/lynch/${encodeURIComponent(c.ticker)}">Lynch's view</a> ${lynchPill(lyn.verdict)}` : ""}${druckOwns(c.ticker)}</div></div>
+        <div style="text-align:right">${hundredPill(c.verdict, "verdict")}${c.twin_engines ? ' <span class="pill good verdict" title="ROIC 15%+, sales growth 12%+ and EPS growth 10%+ a year">Both engines</span>' : ""}
+          <div class="muted small" style="margin-top:6px">${price(c.price)} · ${money(c.market_cap)} market cap · ${fmtDate(c.price_as_of)}</div></div>
+      </div>
+      ${(c.notes || []).filter((n) => c.off_list && n.startsWith(c.off_list)).map((n) => `<div class="warn">${esc(n)}</div>`).join("")}
+      ${flags.map((w) => `<div class="warn">⚠ ${esc(w)}</div>`).join("")}
+      <div class="grid stats">
+        <div class="card stat"><div class="label">100-bagger score</div><div class="value">${c.score.toFixed(0)} / 100</div><div class="sub">Small 10% · returns 25% · growth 30% · price 15% · owners and debt 20%</div></div>
+        <div class="card stat"><div class="label">Return on invested capital</div><div class="value">${pct(c.roic, 0)}</div><div class="sub">5-year median · gross margin ${pct(c.gross_margin, 0)}</div></div>
+        <div class="card stat"><div class="label">Growth engine</div><div class="value">${pct(c.revenue_growth, 0)}</div><div class="sub">Sales a year over 5 years · EPS ${pct(c.eps_growth, 0)} a year · P/E ${num(c.pe, 1)}</div></div>
+        <div class="card stat"><div class="label">Years to 100× at this pace</div><div class="value">${yrs == null ? "–" : Math.round(yrs)}</div>
+          <div class="sub">${yrs == null ? "Needs steady growth of 3%+ a year" : `If earnings keep growing ${pct(c.growth_used, 0)} a year and the P/E holds; 100× would be a ${money(c.target_cap)} company`}</div></div>
+      </div>
+      <div class="card section"><h2>Mayer's tests</h2>
+        <div class="table-wrap"><table class="metrics"><thead><tr><th>Test</th><th class="num">Value</th><th>Rating</th><th>Rule</th></tr></thead><tbody>${metricRows}</tbody></table></div>
+      </div>
+      <div class="card section"><h2>History</h2>
+        <div class="table-wrap"><table><thead><tr><th>FY</th><th class="num">Revenue</th><th class="num">Net income</th><th class="num">EPS</th>
+        <th class="num">ROIC</th><th class="num">Invested capital</th></tr></thead><tbody>${hist}</tbody></table></div>
+      </div>
+      <div class="grid two section">
+        <div class="card"><h2>Before you buy</h2><p class="note" style="margin-top:-6px">Questions Mayer would want answered. The screen can't.</p><ul class="checks">${manual}</ul></div>
+        <div class="card"><h2>Notes</h2>${(c.notes || []).filter((n) => !(c.off_list && n.startsWith(c.off_list))).map((n) => `<p class="note">${esc(n)}</p>`).join("") || '<p class="muted small">No data warnings.</p>'}
+          <p class="note">ROIC = after-tax operating profit ÷ (debt + equity − cash). Insider ownership counts shares officers and directors reported in SEC Forms 3, 4 and 5 over the last year, so it can miss people who didn't file. Prices: ${esc(c.price_source || "–")}. Financials: SEC EDGAR XBRL.</p></div>
+      </div>`;
+  }
+
   // ------------------------------------------------------------------ Stanley Druckenmiller (+ Soros flag)
   const DR_TONE = { "Overweight": "good", "Trend only": "mid", "Early: wait for price": "mid", "Fragile rally": "mid",
     "Neutral": "neutral", "Price disagrees": "neutral", "Underweight": "bad", "Avoid": "bad" };
@@ -1172,6 +1354,8 @@
     if (parts[0] === "lynch") return renderLynch();
     if (parts[0] === "young-buffett" && parts[1]) return renderYoungDetail(decodeURIComponent(parts[1]).toUpperCase());
     if (parts[0] === "young-buffett") return renderYoung();
+    if (parts[0] === "100-baggers" && parts[1]) return renderHundredDetail(decodeURIComponent(parts[1]).toUpperCase());
+    if (parts[0] === "100-baggers") return renderHundred();
     if (parts[0] === "druckenmiller" && parts[1] === "holdings") return renderDruck(true);
     if (parts[0] === "druckenmiller" && parts[1]) return renderDruckDetail(decodeURIComponent(parts[1].split("#")[0]).toUpperCase());
     if (parts[0] === "druckenmiller") return renderDruck();

@@ -246,6 +246,9 @@ def test_run_main_writes_both_modules(tmp_path, monkeypatch):
     assert {c["ticker"] for c in y["companies"]} == {"STDY", "BACK"} and (data / "young_buffett" / "BACK.json").exists()
     yx = {c["ticker"]: c["reason"] for c in json.loads((data / "young_buffett_excluded.json").read_text())["companies"]}
     assert yx == {"RENT": "excluded_type"}
+    h = json.loads((data / "hundred_bagger.json").read_text())   # $50B companies are too big to 100×
+    hx = {c["ticker"]: c["reason"] for c in json.loads((data / "hundred_bagger_excluded.json").read_text())["companies"]}
+    assert h["companies"] == [] and hx == {"STDY": "too_big", "BACK": "too_big", "RENT": "excluded_type"}
 
 
 def test_growth_uses_lower_of_5_and_10_years():

@@ -2,7 +2,7 @@
 
 A free-data screener for the US market that ranks stocks, ETFs, T-bills and gold the way legendary investors would. Each investor gets a **module**: a set of written, repeatable rules taken from their books, letters and interviews. The modules sit side by side on one leaderboard, and you can click into any module to see why each pick scored the way it did.
 
-> Status: **Buffett (classic and young), Lynch and Druckenmiller modules built** (data pipeline, scoring and web pages). Dalio and Camillo are outlined. The daily run needs one GitHub secret, `SEC_USER_AGENT` (see [pipeline/README.md](pipeline/README.md)).
+> Status: **Buffett (classic and young), Lynch, 100-Baggers and Druckenmiller modules built** (data pipeline, scoring and web pages). Dalio and Camillo are outlined. The daily run needs one GitHub secret, `SEC_USER_AGENT` (see [pipeline/README.md](pipeline/README.md)).
 
 ## What it will look like
 
@@ -17,6 +17,7 @@ A free-data screener for the US market that ranks stocks, ETFs, T-bills and gold
 |---|---|---|---|
 | **Warren Buffett** | Quality value: wonderful company at a fair price. Includes the "Buffett Indicator" market temperature gauge | US stocks | [docs/modules/buffett.md](docs/modules/buffett.md) |
 | **Peter Lynch** | Growth at a reasonable price, with his 6 stock categories | US stocks | [docs/modules/lynch.md](docs/modules/lynch.md) |
+| **100-Baggers** (Christopher Mayer, after Thomas Phelps) | Small companies with high, lasting returns on capital, reinvested to grow sales and EPS, at a sensible P/E: the "twin engines" | US stocks $50M–$10B | [docs/modules/hundred_bagger.md](docs/modules/hundred_bagger.md) |
 | **Stan Druckenmiller** (+ Soros flag) | Top-down macro: liquidity, Fed policy, momentum. Soros "reflexivity" is a boom/bust overextension flag | ETFs, T-bills, gold, bonds, dollar, sectors | [docs/modules/druckenmiller.md](docs/modules/druckenmiller.md) |
 | **Ray Dalio** | All Weather: 4 economic regimes (growth × inflation) | Stocks, Treasuries, TIPS, gold, commodities, T-bills | [docs/modules/dalio.md](docs/modules/dalio.md) |
 | **Chris Camillo** *(experimental)* | Social arbitrage: consumer trend spikes before Wall Street notices | US consumer stocks | [docs/modules/camillo.md](docs/modules/camillo.md) |

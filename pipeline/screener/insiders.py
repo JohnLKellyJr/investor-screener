@@ -25,6 +25,7 @@ log = logging.getLogger("screener")
 INDEX_URL = "https://www.sec.gov/data-research/sec-markets-data/insider-transactions-data-sets"
 ZIP_LINK = re.compile(r'href="([^"]*?(\d{4})q([1-4])_form345\.zip)"', re.I)
 QUARTERS = 4
+CLASS = re.compile(r"class\s+([a-z])\b")   # "Class B Common Stock" -> b; other titles count as one common class
 
 
 def zip_links(html: str) -> list[str]:
@@ -54,28 +55,67 @@ def _table(zf: zipfile.ZipFile, name: str):
     return csv.DictReader(text, delimiter="\t", quoting=csv.QUOTE_NONE)
 
 
+def _num(x) -> float | None:
+    try:
+        return float(x) if x not in (None, "") else None
+    except ValueError:
+        return None
+
+
+def _is_officer_or_director(relation: str) -> bool:
+    r = relation.replace(" ", "").lower()
+    return "director" in r or "officer" in r
+
+
 def parse_zip(data: bytes, since: date, out: dict) -> None:
     """Add one quarter's open-market purchases and sales (on or after `since`) to `out`,
-    keyed by issuer CIK."""
+    keyed by issuer CIK. Also records the shares each officer or director reported owning
+    after their latest filing (Forms 3, 4 and 5), the "skin in the game" the 100-bagger
+    module looks for."""
     zf = zipfile.ZipFile(io.BytesIO(data))
-    issuer = {}
+    issuer, issuer_any, period = {}, {}, {}
     for row in _table(zf, "SUBMISSION"):
-        if (row.get("DOCUMENT_TYPE") or "").startswith("4"):
-            try:
-                issuer[row["ACCESSION_NUMBER"]] = int(row["ISSUERCIK"])
-            except (KeyError, ValueError, TypeError):
-                continue
+        doc = (row.get("DOCUMENT_TYPE") or "")
+        if not doc[:1] in ("3", "4", "5"):
+            continue
+        try:
+            cik = int(row["ISSUERCIK"])
+        except (KeyError, ValueError, TypeError):
+            continue
+        issuer_any[row["ACCESSION_NUMBER"]] = cik
+        period[row["ACCESSION_NUMBER"]] = _date(row.get("PERIOD_OF_REPORT"))
+        if doc.startswith("4"):
+            issuer[row["ACCESSION_NUMBER"]] = cik
     owners = {}
     for row in _table(zf, "REPORTINGOWNER"):
         acc = row.get("ACCESSION_NUMBER")
-        if acc in issuer and acc not in owners:
+        if acc in issuer_any and acc not in owners:
             owners[acc] = (row.get("RPTOWNERCIK") or row.get("RPTOWNERNAME") or "?", row.get("RPTOWNER_RELATIONSHIP") or "")
+
+    def entry(cik):
+        return out.setdefault(cik, {"bought": 0.0, "sold": 0.0, "buyers": set(), "sellers": set(), "last_buy": None})
+
+    def holding(acc, row, d):
+        """Latest reported shares owned, per owner and per way of holding (direct, or each trust)."""
+        owner, relation = owners.get(acc, ("?", ""))
+        shares = _num(row.get("SHRS_OWND_FOLWNG_TRANS"))
+        if shares is None or d is None or d < since or not _is_officer_or_director(relation):
+            return
+        cls = CLASS.search((row.get("SECURITY_TITLE") or "").lower())
+        key = (owner, cls.group(1) if cls else "", (row.get("DIRECT_INDIRECT_OWNERSHIP") or "").strip().upper(), (row.get("NATURE_OF_OWNERSHIP") or "").strip().lower())
+        held = entry(issuer_any[acc]).setdefault("holdings", {})
+        if key not in held or d >= held[key][0]:
+            held[key] = (d, shares)
+
     for row in _table(zf, "NONDERIV_TRANS"):
         acc = row.get("ACCESSION_NUMBER")
+        if acc not in issuer_any:
+            continue
+        d = _date(row.get("TRANS_DATE"))
+        holding(acc, row, d)
         code = (row.get("TRANS_CODE") or "").strip().upper()
         if acc not in issuer or code not in ("P", "S"):
             continue
-        d = _date(row.get("TRANS_DATE"))
         if d is None or d < since:
             continue
         try:
@@ -85,7 +125,7 @@ def parse_zip(data: bytes, since: date, out: dict) -> None:
         owner, relation = owners.get(acc, ("?", ""))
         if code == "P" and "tenpercentowner" == relation.replace(" ", "").lower():
             continue  # big outside holders topping up are not the officers and directors Lynch meant
-        s = out.setdefault(issuer[acc], {"bought": 0.0, "sold": 0.0, "buyers": set(), "sellers": set(), "last_buy": None})
+        s = entry(issuer[acc])
         if code == "P":
             s["bought"] += value
             s["buyers"].add(owner)
@@ -93,6 +133,20 @@ def parse_zip(data: bytes, since: date, out: dict) -> None:
         else:
             s["sold"] += value
             s["sellers"].add(owner)
+    for row in _table(zf, "NONDERIV_HOLDING"):
+        acc = row.get("ACCESSION_NUMBER")
+        if acc in issuer_any:
+            holding(acc, row, period.get(acc))
+
+
+def insider_shares(s: dict | None) -> tuple[float, int] | None:
+    """(shares held by officers and directors, number of holders) from their latest filings in
+    the last 12 months. A lower bound: insiders who filed nothing in a year are not counted."""
+    held = (s or {}).get("holdings")
+    if not held:
+        return None
+    people = {k[0] for k, v in held.items() if v[1] > 0}
+    return sum(v[1] for v in held.values()), len(people)
 
 
 class Insiders:
@@ -135,5 +189,9 @@ class Insiders:
                 log.warning("Insider data: could not read %s: %s", url, exc)
         for s in out.values():
             s["buyers"], s["sellers"] = len(s["buyers"]), len(s["sellers"])
+            held = insider_shares(s)
+            s.pop("holdings", None)
+            if held:
+                s["insider_shares"], s["insider_holders"] = held
         log.info("Insider data: %d companies with open-market trades from %d quarterly files", len(out), len(links))
         return out
