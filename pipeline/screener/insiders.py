@@ -70,7 +70,7 @@ def _is_officer_or_director(relation: str) -> bool:
 def parse_zip(data: bytes, since: date, out: dict) -> None:
     """Add one quarter's open-market purchases and sales (on or after `since`) to `out`,
     keyed by issuer CIK. Also records the shares each officer or director reported owning
-    after their latest filing (Forms 3, 4 and 5), the "skin in the game" the 100-bagger
+    after their latest filing (Forms 3, 4 and 5), the "skin in the game" the compounders
     module looks for."""
     zf = zipfile.ZipFile(io.BytesIO(data))
     issuer, issuer_any, period = {}, {}, {}

@@ -20,7 +20,7 @@ from pathlib import Path
 
 import yaml
 
-from . import buffett, druckenmiller, hundred_bagger, lynch, young_buffett
+from . import buffett, druckenmiller, compounders, lynch, young_buffett
 from .financials import annual_table, apply_splits, latest_shares_outstanding, trailing_twelve_months
 from .http import Fetcher
 from .macro import FRED_HOSTS, Macro
@@ -35,10 +35,10 @@ log = logging.getLogger("screener")
 ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_TREASURY = 0.045
 TABLE_VERSION = 9
-MODULES = ("buffett", "lynch", "young", "hundred")
+MODULES = ("buffett", "lynch", "young", "compounders")
 _COMMON = ("listed", "skipped_time_budget", "no_10k", "excluded_type", "no_price", "below_min_cap", "scored", "error")
 STATUSES = {"buffett": _COMMON + ("too_short_or_losses",), "lynch": _COMMON + ("too_short", "losing_money"),
-            "young": _COMMON + ("too_short",), "hundred": _COMMON + ("too_short", "too_big")}
+            "young": _COMMON + ("too_short",), "compounders": _COMMON + ("too_short", "too_big")}
 
 
 def load_yaml(path: Path) -> dict:
@@ -255,7 +255,7 @@ MAX_PRICE_FAILURES = 0.15   # above this share of priced-or-failed companies, th
 def price_failure_share(counts: dict) -> float:
     """Share of companies that got as far as pricing but had no price. A healthy run is ~2%;
     a high share means the price source was rate-limiting us, and the results would be missing
-    hundreds of companies, so they should not replace yesterday's."""
+    compounderss of companies, so they should not replace yesterday's."""
     failed = counts.get("no_price", 0)
     reached = failed + counts.get("scored", 0) + counts.get("below_min_cap", 0) + counts.get("too_big", 0)
     return failed / reached if reached else 0.0
@@ -293,31 +293,31 @@ def write_young_output(out_dir: Path, results: list[dict], meta: dict) -> dict:
     return payload
 
 
-def write_hundred_output(out_dir: Path, results: list[dict], meta: dict) -> dict:
-    """Write data/hundred_bagger.json (leaderboard) and data/hundred_bagger/<TICKER>.json (detail)."""
+def write_compounders_output(out_dir: Path, results: list[dict], meta: dict) -> dict:
+    """Write data/compounders.json (leaderboard) and data/compounders/<TICKER>.json (detail)."""
     out_dir.mkdir(parents=True, exist_ok=True)
-    detail_dir = out_dir / "hundred_bagger"
+    detail_dir = out_dir / "compounders"
     detail_dir.mkdir(exist_ok=True)
     for old in detail_dir.glob("*.json"):
         old.unlink()
     for r in results:
         (detail_dir / f"{r['ticker']}.json").write_text(json.dumps(_round(r), separators=(",", ":")))
-    rows = sorted((hundred_bagger.summary_row(r) for r in results), key=hundred_bagger.sort_key)
-    verdicts = {v: 0 for v in hundred_bagger.VERDICTS}
+    rows = sorted((compounders.summary_row(r) for r in results), key=compounders.sort_key)
+    verdicts = {v: 0 for v in compounders.VERDICTS}
     for r in rows:
         verdicts[r["verdict"]] = verdicts.get(r["verdict"], 0) + 1
     payload = {
-        "module": "hundred_bagger",
-        "title": "100-Baggers",
-        "question": "Could this small company grow 100-fold: high returns on capital, reinvested for years, at a sensible price?",
+        "module": "compounders",
+        "title": "Compounders",
+        "question": "Could this small company grow 10-fold in 10–15 years: high returns on capital, reinvested for years, at a sensible price?",
         **meta,
         "counts": {**meta.get("counts", {}), "verdicts": verdicts, "twin_engines": sum(1 for r in rows if r.get("twin_engines"))},
-        "verdict_order": list(hundred_bagger.VERDICTS),
+        "verdict_order": list(compounders.VERDICTS),
         "top10": featured(rows, lambda r: r["verdict_rank"] <= 2),
         "sectors": SECTORS,
         "companies": rows,
     }
-    (out_dir / "hundred_bagger.json").write_text(json.dumps(_round(payload), separators=(",", ":")))
+    (out_dir / "compounders.json").write_text(json.dumps(_round(payload), separators=(",", ":")))
     return payload
 
 
@@ -480,8 +480,8 @@ def main(argv=None) -> int:
             status["lynch"] = ("excluded_type", prof.kind)
         if young_buffett.eligibility([None] * young_buffett.MIN_YEARS, prof.kind, prof.sic):
             status["young"] = ("excluded_type", prof.kind)
-        if hundred_bagger.eligibility([None] * hundred_bagger.MIN_YEARS, prof.kind, prof.sic):
-            status["hundred"] = ("excluded_type", prof.kind)
+        if compounders.eligibility([None] * compounders.MIN_YEARS, prof.kind, prof.sic):
+            status["compounders"] = ("excluded_type", prof.kind)
         if len(status) == len(MODULES):
             return status
         # SEC's "recent filings" list can miss the last 10-K for busy filers (lots of Form 4s),
@@ -506,10 +506,10 @@ def main(argv=None) -> int:
             reason = young_buffett.eligibility(rows, prof.kind, prof.sic)
             if reason:
                 status["young"] = (reason, None)
-        if "hundred" not in status:
-            reason = hundred_bagger.eligibility(rows, prof.kind, prof.sic)
+        if "compounders" not in status:
+            reason = compounders.eligibility(rows, prof.kind, prof.sic)
             if reason:
-                status["hundred"] = (reason, None)
+                status["compounders"] = (reason, None)
         if len(status) == len(MODULES):
             return status
         ph = prices.history(listing.ticker)
@@ -525,9 +525,9 @@ def main(argv=None) -> int:
                 status.setdefault(m, ("below_min_cap", None))
         if mcap < young_min_cap:
             status.setdefault("young", ("below_min_cap", None))
-            status.setdefault("hundred", ("below_min_cap", None))
-        if mcap > hundred_bagger.MAX_CAP:
-            status.setdefault("hundred", ("too_big", None))
+            status.setdefault("compounders", ("below_min_cap", None))
+        if mcap > compounders.MAX_CAP:
+            status.setdefault("compounders", ("too_big", None))
         changed = share_change_warning(shares_now, rows)
         latest_10k_url = prof.latest_10k_url or (old_prof.latest_10k_url if old_cik and old_prof else None)
         common = {"sic": prof.sic, "sector_group": sector_group(prof.sic), "latest_10k_url": latest_10k_url,
@@ -571,8 +571,8 @@ def main(argv=None) -> int:
                 res["warnings"].append(changed)
             res.update(common)
             status["young"] = ("scored", res)
-        if "hundred" not in status:
-            res = hundred_bagger.evaluate(hundred_bagger.Inputs(
+        if "compounders" not in status:
+            res = compounders.evaluate(compounders.Inputs(
                 ticker=listing.ticker, name=name, kind=prof.kind, rows=rows, price=ph.price, price_as_of=ph.as_of,
                 market_cap=mcap, shares_now=shares_now, ttm=ttm, sic=prof.sic, exchange=listing.exchange,
                 sector=prof.sic_description, restatements=prof.restatement_8k,
@@ -581,7 +581,7 @@ def main(argv=None) -> int:
             if changed:
                 res["warnings"].append(changed)
             res.update(common)
-            status["hundred"] = ("scored", res)
+            status["compounders"] = ("scored", res)
         return status
 
     counts = {m: dict.fromkeys(STATUSES[m], 0) for m in MODULES}
@@ -613,8 +613,8 @@ def main(argv=None) -> int:
             done += 1
             if time.time() - last_log > 60:
                 last_log = time.time()
-                log.info("%d/%d done, scored: Buffett %d, Lynch %d, Young Buffett %d, 100-Baggers %d", done, len(listings),
-                         len(results["buffett"]), len(results["lynch"]), len(results["young"]), len(results["hundred"]))
+                log.info("%d/%d done, scored: Buffett %d, Lynch %d, Young Buffett %d, Compounders %d", done, len(listings),
+                         len(results["buffett"]), len(results["lynch"]), len(results["young"]), len(results["compounders"]))
                 log.info("HTTP: %s", fetcher.stats)
 
     base_meta = {
@@ -660,21 +660,21 @@ def main(argv=None) -> int:
     })
     (out_dir / "young_buffett_excluded.json").write_text(json.dumps(
         {"companies": sorted(dropped["young"], key=lambda d: d["ticker"])}, separators=(",", ":")))
-    hundred_payload = write_hundred_output(out_dir, results["hundred"], {
+    compounders_payload = write_compounders_output(out_dir, results["compounders"], {
         **base_meta,
         "universe": {"description": f"US-listed stocks (NYSE, Nasdaq) from {money_short(young_min_cap)} to "
-                                    f"{money_short(hundred_bagger.MAX_CAP)} market cap, excluding banks, insurers, REITs and utilities",
-                     "min_market_cap_usd": young_min_cap, "max_market_cap_usd": hundred_bagger.MAX_CAP},
-        "counts": {**counts["hundred"], "excluded_by_type": excluded_by_type["hundred"]},
+                                    f"{money_short(compounders.MAX_CAP)} market cap, excluding banks, insurers, REITs and utilities",
+                     "min_market_cap_usd": young_min_cap, "max_market_cap_usd": compounders.MAX_CAP},
+        "counts": {**counts["compounders"], "excluded_by_type": excluded_by_type["compounders"]},
         "partial": skipped > 0,
         "insider_data": bool(insider_data),
         "sources": ["SEC EDGAR XBRL company facts and submissions", "SEC insider transactions data sets (Forms 3, 4, 5)",
                     "Yahoo Finance / Stooq end-of-day prices"],
     })
-    (out_dir / "hundred_bagger_excluded.json").write_text(json.dumps(
-        {"companies": sorted(dropped["hundred"], key=lambda d: d["ticker"])}, separators=(",", ":")))
-    log.info("100-Baggers: %d companies, %d candidates", len(hundred_payload["companies"]),
-             hundred_payload["counts"]["verdicts"].get("100-bagger candidate", 0))
+    (out_dir / "compounders_excluded.json").write_text(json.dumps(
+        {"companies": sorted(dropped["compounders"], key=lambda d: d["ticker"])}, separators=(",", ":")))
+    log.info("Compounders: %d companies, %d candidates", len(compounders_payload["companies"]),
+             compounders_payload["counts"]["verdicts"].get("Compounder candidate", 0))
     log.info("HTTP: %s", fetcher.stats)
     if skipped:
         log.warning("Time budget reached: %d companies skipped this run", skipped)

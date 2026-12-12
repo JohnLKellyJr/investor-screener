@@ -14,11 +14,11 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from screener import buffett, druckenmiller as dm, hundred_bagger, lynch, young_buffett  # noqa: E402
+from screener import buffett, druckenmiller as dm, compounders, lynch, young_buffett  # noqa: E402
 from screener.financials import annual_table  # noqa: E402
 from screener.prices import PriceHistory  # noqa: E402
 from screener import summary  # noqa: E402
-from screener.run import write_druckenmiller_output, write_hundred_output, write_lynch_output, write_output, write_young_output  # noqa: E402
+from screener.run import write_druckenmiller_output, write_compounders_output, write_lynch_output, write_output, write_young_output  # noqa: E402
 from screener.sectors import SECTORS  # noqa: E402
 from synth import company, facts_from  # noqa: E402
 
@@ -30,7 +30,7 @@ NAMES = ["Alder Brands", "Beacon Payments", "Cedar Rail", "Delta Tools", "Ember 
 
 def main(out: str) -> None:
     rnd = random.Random(7)
-    results, lynch_results, young_results, hundred_results = [], [], [], []
+    results, lynch_results, young_results, compounders_results = [], [], [], []
     for i, name in enumerate(NAMES):
         kw = dict(growth=rnd.uniform(0.0, 0.14), gross_margin=rnd.uniform(0.2, 0.7), op_margin=rnd.uniform(0.05, 0.35),
                   debt=rnd.uniform(0.5e9, 12e9), interest=rnd.uniform(20e6, 400e6), share_drift=rnd.uniform(-0.03, 0.02),
@@ -73,14 +73,14 @@ def main(out: str) -> None:
                 exchange="NYSE", sector="Demo sector"))
             yres["sector_group"] = group
             young_results.append(yres)
-            hres = hundred_bagger.evaluate(hundred_bagger.Inputs(
+            hres = compounders.evaluate(compounders.Inputs(
                 ticker=f"DEM{chr(65 + i)}", name=f"{name} (fictional)", kind=kind, rows=srows, price=ph.price,
                 price_as_of=ph.as_of, market_cap=ph.price * rows[-1]["shares_diluted"] * small, sic=2330 if "Apparel" in name else sic,
                 shares_now=srows[-1]["shares_diluted"], insider_data=True,
                 insiders={"insider_shares": srows[-1]["shares_diluted"] * rnd.uniform(0, 0.3), "insider_holders": 3},
                 exchange="NYSE", sector="Demo sector"))
             hres["sector_group"] = group
-            hundred_results.append(hres)
+            compounders_results.append(hres)
     summary.attach({"buffett": results, "lynch": lynch_results, "young": young_results})
     write_output(Path(out), results, {
         "demo": True, "generated_at": "2025-12-01T12:00:00+00:00",
@@ -96,7 +96,7 @@ def main(out: str) -> None:
         "universe": {"description": "Demo: fictional companies", "min_market_cap_usd": 5e7},
         "counts": {"listed": 20},
     })
-    write_hundred_output(Path(out), hundred_results, {
+    write_compounders_output(Path(out), compounders_results, {
         "demo": True, "generated_at": "2025-12-01T12:00:00+00:00",
         "universe": {"description": "Demo: fictional companies", "min_market_cap_usd": 5e7},
         "counts": {"listed": 20},

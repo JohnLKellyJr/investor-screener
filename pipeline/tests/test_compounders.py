@@ -1,6 +1,6 @@
 import pytest
 
-from screener import hundred_bagger as hb
+from screener import compounders as hb
 
 
 def grower(years=10, rev0=100.0, g=0.20, margin=0.20, gm=0.55, equity0=60.0, shares=10.0, share_g=0.0, debt=0.0, cash=10.0):
@@ -29,10 +29,10 @@ def test_small_fast_high_return_company_is_a_candidate():
     res = hb.evaluate(inputs(rows, mcap=ni * 18, insider_data=True,
                              insiders={"insider_shares": 2.5, "insider_holders": 2}))
     assert res["twin_engines"]
-    assert res["verdict"] == "100-bagger candidate", (res["score"], res["flags"])
+    assert res["verdict"] == "Compounder candidate", (res["score"], res["flags"])
     assert res["revenue_growth"] == pytest.approx(0.20)
     assert res["insider_pct"] == pytest.approx(0.25)
-    assert res["years_to_100x"] == pytest.approx(25.3, abs=0.2)
+    assert res["years_to_10x"] == pytest.approx(12.6, abs=0.2)
 
 
 def test_expensive_engine_waits_for_price():
@@ -44,7 +44,7 @@ def test_expensive_engine_waits_for_price():
 def test_slow_low_return_company_is_not_a_setup():
     rows = grower(g=0.02, margin=0.04, gm=0.20)
     res = hb.evaluate(inputs(rows, mcap=rows[-1]["net_income"] * 15))
-    assert res["verdict"] == "Not a 100-bagger setup"
+    assert res["verdict"] == "Not a compounder setup"
 
 
 def test_users_filters_set_industries_aside():
@@ -59,7 +59,7 @@ def test_red_flags_block_candidate():
     rows = grower(share_g=0.12)
     res = hb.evaluate(inputs(rows, mcap=rows[-1]["net_income"] * 18))
     assert any(f.startswith("Heavy dilution") for f in res["flags"])
-    assert res["verdict"] != "100-bagger candidate"
+    assert res["verdict"] != "Compounder candidate"
 
 
 def test_eligibility():
