@@ -14,8 +14,10 @@ TONES = {
     "buffett": {1: "good", 2: "good", 3: "near", 4: "near"},
     "lynch": {1: "good", 2: "near", 3: "near"},
     "young": {1: "good", 2: "good", 3: "near", 4: "near"},
+    "compounders": {1: "good", 2: "good", 3: "near"},
 }
-NAMES = {"buffett": "Buffett", "lynch": "Lynch", "young": "Young Buffett"}
+NAMES = {"buffett": "Buffett", "lynch": "Lynch", "young": "Young Buffett", "compounders": "Compounders"}
+ORDER = ("buffett", "lynch", "young", "compounders")
 MAX_POINTS = 4
 
 # Poor ratings worth turning into a plain-English catch: key -> sentence (display value filled in).
@@ -85,8 +87,8 @@ def _noun(res: dict) -> str:
     return "financial company" if res.get("sector_group") == "Financials" else "company"
 
 
-def _headline(b: dict | None, l: dict | None, y: dict | None) -> str:
-    base = b or l or y
+def _headline(b: dict | None, l: dict | None, y: dict | None, c: dict | None = None) -> str:
+    base = b or l or y or c
     noun = _noun(base)
     cat = CATEGORY_WORD.get((l or {}).get("category"))
     lead = f"A {cat} {noun}" if cat else f"A {noun}"
@@ -109,8 +111,16 @@ def _headline(b: dict | None, l: dict | None, y: dict | None) -> str:
     return f"{lead} {body}."
 
 
-def _strengths(b: dict | None, l: dict | None, y: dict | None) -> list[str]:
+def _strengths(b: dict | None, l: dict | None, y: dict | None, c: dict | None = None) -> list[str]:
     out: list[str] = []
+    if c and _tone("compounders", c):
+        bits = []
+        if c.get("roic") is not None:
+            bits.append(f"{pct(c['roic'])} return on capital")
+        if c.get("revenue_growth") is not None:
+            bits.append(f"sales up {pct(c['revenue_growth'])} a year")
+        if bits:
+            out.append("Compounder traits: " + " and ".join(bits) + ("; both growth engines running." if c.get("twin_engines") else "."))
     if b and b.get("passed_knockouts"):
         v = b.get("valuation") or {}
         if b.get("quality_grade") == "Wonderful":
@@ -143,7 +153,7 @@ def _strengths(b: dict | None, l: dict | None, y: dict | None) -> list[str]:
     return out[:MAX_POINTS]
 
 
-def _catches(b: dict | None, l: dict | None, y: dict | None) -> list[str]:
+def _catches(b: dict | None, l: dict | None, y: dict | None, c: dict | None = None) -> list[str]:
     out: list[str] = []
     seen: set[str] = set()
 
@@ -153,7 +163,7 @@ def _catches(b: dict | None, l: dict | None, y: dict | None) -> list[str]:
             seen.add(key)
             out.append(text)
 
-    base = b or l or y
+    base = b or l or y or c
     if base.get("sector_group") == "Financials":
         add(FINANCIAL_CATCH)
         if base.get("sic") == 6351:
@@ -162,9 +172,9 @@ def _catches(b: dict | None, l: dict | None, y: dict | None) -> list[str]:
         failed = [k["label"] for k in b.get("knockouts", []) if not k.get("passed")]
         if failed:
             add(f"Fails Buffett's knockout test: {failed[0].rstrip('.')}.")
-    for flag in (y or {}).get("flags") or []:
+    for flag in ((y or {}).get("flags") or []) + ((c or {}).get("flags") or []):
         add(_first_sentence(flag))
-    for res in (b, l, y):
+    for res in (b, l, y, c):
         for w in (res or {}).get("warnings", []):
             add(_first_sentence(w))
     for res in (b, l, y):
@@ -179,45 +189,53 @@ def _catches(b: dict | None, l: dict | None, y: dict | None) -> list[str]:
     return out[:MAX_POINTS]
 
 
-def build(b: dict | None, l: dict | None, y: dict | None) -> dict | None:
+def build(b: dict | None, l: dict | None, y: dict | None, c: dict | None = None) -> dict | None:
     """The summary for one company, or None when no investor rates it good or close to good."""
-    tones = {k: _tone(k, r) for k, r in (("buffett", b), ("lynch", l), ("young", y))}
+    res = {"buffett": b, "lynch": l, "young": y, "compounders": c}
+    tones = {k: _tone(k, r) for k, r in res.items()}
     if not any(tones.values()):
         return None
     views = []
-    for key, res in (("buffett", b), ("lynch", l), ("young", y)):
-        if not res:
+    for key in ORDER:
+        r = res[key]
+        if not r:
             continue
-        verdict = res.get("verdict") if (key != "buffett" or res.get("passed_knockouts")) else "Knocked out"
+        verdict = r.get("verdict") if (key != "buffett" or r.get("passed_knockouts")) else "Knocked out"
         views.append({"module": key, "name": NAMES[key], "verdict": verdict, "tone": tones[key] or "other"})
-    good = [NAMES[k] for k, t in tones.items() if t == "good"]
-    near = [NAMES[k] for k, t in tones.items() if t == "near"]
-    catches = _catches(b, l, y)
+    good = [NAMES[k] for k in ORDER if tones[k] == "good"]
+    near = [NAMES[k] for k in ORDER if tones[k] == "near"]
+    catches = _catches(b, l, y, c)
     if good:
-        who = " and ".join(good)
-        verdict_line = f"Rated a buy by {who}'s rules" + (f", and close to one by {' and '.join(near)}'s" if near else "") + "."
+        verdict_line = f"Rated a buy by {_names(good)} rules" + (f", and close to one by {_names(near)}" if near else "") + "."
     else:
-        verdict_line = f"Close to a buy by {' and '.join(near)}'s rules, but not there yet."
+        verdict_line = f"Close to a buy by {_names(near)} rules, but not there yet."
     return {
-        "headline": _headline(b, l, y),
+        "headline": _headline(b, l, y, c),
         "verdict_line": verdict_line,
         "views": views,
-        "good": _strengths(b, l, y) or ["Passes the screen's main tests; see each investor's page for the numbers."],
+        "good": _strengths(b, l, y, c) or ["Passes the screen's main tests; see each investor's page for the numbers."],
         "catch": catches or ["No major red flags in the numbers. Still read the latest annual report before buying."],
     }
 
 
+def _names(names: list[str]) -> str:
+    """'Buffett's', 'Buffett and Lynch's', 'Buffett, Lynch and the Compounders'."""
+    shown = [("the Compounders" if n == "Compounders" else n) for n in names]
+    joined = shown[0] if len(shown) == 1 else ", ".join(shown[:-1]) + " and " + shown[-1]
+    return joined if joined.endswith("Compounders") else joined + "'s"
+
+
 def attach(results: dict[str, list[dict]]) -> int:
     """Add a "summary" to every module's result for each company that earns one. Returns how many."""
-    by = {m: {r["ticker"]: r for r in results.get(m, [])} for m in ("buffett", "lynch", "young")}
+    by = {m: {r["ticker"]: r for r in results.get(m, [])} for m in ORDER}
     tickers = set().union(*(set(v) for v in by.values()))
     n = 0
     for t in tickers:
-        b, l, y = by["buffett"].get(t), by["lynch"].get(t), by["young"].get(t)
-        s = build(b, l, y)
+        rs = [by[m].get(t) for m in ORDER]
+        s = build(*rs)
         if s:
             n += 1
-        for r in (b, l, y):
+        for r in rs:
             if r is not None:
                 r["summary"] = s
     return n

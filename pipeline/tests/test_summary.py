@@ -55,3 +55,16 @@ def test_featured_caps_each_sector_at_three():
            [{"ticker": f"T{i}", "sector_group": "Technology", "verdict_rank": 2} for i in range(2)] + \
            [{"ticker": "X", "sector_group": "Energy", "verdict_rank": 9}]
     assert featured(rows, lambda r: r["verdict_rank"] <= 3) == ["F0", "F1", "F2", "T0", "T1"]
+
+
+def test_compounders_view_and_wording():
+    c = {"ticker": "T", "kind": "company", "sector_group": "Industrials", "verdict": "Compounder in the making",
+         "verdict_rank": 2, "roic": 0.40, "revenue_growth": 0.12, "twin_engines": True, "metrics": [], "warnings": [],
+         "flags": ["Sales slipping: revenue is 5% below the last annual report."]}
+    s = summary.build(buffett(rank=3), lynch(rank=2), None, c)
+    assert [v["module"] for v in s["views"]] == ["buffett", "lynch", "compounders"]
+    assert s["verdict_line"] == "Rated a buy by the Compounders rules, and close to one by Buffett and Lynch's."
+    assert s["good"][0].startswith("Compounder traits: 40.0% return on capital and sales up 12.0% a year; both growth engines")
+    assert any(x.startswith("Sales slipping") for x in s["catch"])
+    # a compounder alone earns a box
+    assert summary.build(None, None, None, c)["verdict_line"] == "Rated a buy by the Compounders rules."
