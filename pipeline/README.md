@@ -42,3 +42,16 @@ tests/                  unit tests, synthetic SEC data, demo generator
 ```
 
 `tests/make_demo.py` writes a dataset of fictional companies for previewing the page offline. It is marked as demo data and the page says so.
+
+## AI "investor's take" (optional)
+
+`screener/ai_take.py` adds the judgment the numbers miss. For each module's top 10 (not Druckenmiller),
+Claude (`claude-opus-5-5`) reads Item 1 (Business) and Item 1A (Risk Factors) of the company's latest 10-K
+plus the screen's metrics, and writes a short take in that investor's spirit: moat, product/customer
+concentration, disruption risk, management, what the numbers miss, and a would buy / watch / pass stance.
+Results go to `data/ai_takes.json` and show on each stock's detail page.
+
+- Needs the `ANTHROPIC_API_KEY` repository secret. Without it the step is skipped and the run carries on.
+- A take is reused until the company files a new 10-K or the screen's verdict for it changes, so most days
+  make no API calls. At most 40 new takes per run (`AI_TAKE_MAX_NEW`), within 25 minutes (`AI_TAKE_MINUTES`).
+- The run log prints how many takes were written and roughly what they cost.

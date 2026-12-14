@@ -258,6 +258,25 @@ details.sectors summary::-webkit-details-marker { display: none; }
 .lb-note { padding: 6px 16px 12px; margin: 0; }
 @media (max-width: 760px) { .sum-cols { grid-template-columns: 1fr; } }
 
+/* AI "investor's take" on a module's top picks */
+.take-box { margin-bottom: 16px; padding: 22px 24px; }
+.take-top { display: flex; align-items: center; gap: 12px; }
+.take-top .avatar { width: 40px; height: 40px; border-radius: 999px; flex: none; }
+.take-title { flex: 1; min-width: 0; }
+.take-title h2 { margin: 2px 0 0; font-size: 18px; letter-spacing: -0.01em; }
+.take-badge { display: inline-block; font-size: 11px; font-weight: 600; color: var(--ink); border: 1px solid var(--line-2); border-radius: 999px; padding: 1px 8px; }
+.take-top > .pill { font-size: 13px; padding: 4px 12px; }
+.take-head { margin: 14px 0 12px; font-size: 16.5px; line-height: 1.45; letter-spacing: -0.01em; max-width: 90ch; }
+.take-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.take-tile { border: 1px solid var(--line); border-radius: var(--radius-s); padding: 12px 14px; background: var(--card); }
+.take-tile-h { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 14px; }
+.take-tile p { margin: 6px 0 0; font-size: 14px; color: var(--ink-2); }
+.take-miss { margin-top: 12px; border-left: 3px solid var(--accent); background: var(--hover); border-radius: 0 var(--radius-s) var(--radius-s) 0; padding: 10px 14px; font-size: 14px; }
+.take-miss p { margin: 4px 0 0; }
+.take-bottom { margin: 12px 0 0; font-size: 14.5px; max-width: 95ch; }
+.take-foot { margin: 12px 0 0; }
+@media (max-width: 760px) { .take-grid { grid-template-columns: 1fr; } }
+
 
 /* restyle 2026-12: investor-coloured column headers, mobile tweaks */
 .col header.inv { background: color-mix(in srgb, var(--inv, #ffffff) 9%, #fff); }

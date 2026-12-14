@@ -444,8 +444,40 @@
     </section>`;
   }
 
+  // Claude's "investor's take" on a module's top picks: judgment the numbers miss, read from the 10-K (built by the pipeline).
+  async function loadTakes() {
+    if (state.takes === undefined) state.takes = (await fetchJSON("ai_takes.json")) || null;
+  }
+  const TAKE_TONE = {
+    stance: { "Would buy": "good", "Would watch": "mid", "Would pass": "bad" },
+    moat: { Strong: "good", Moderate: "mid", Weak: "bad" },
+    concentration: { Low: "good", Medium: "mid", High: "bad" },
+    disruption: { Low: "good", Medium: "mid", High: "bad" },
+    management: { Good: "good", Mixed: "mid", Poor: "bad", Unclear: "neutral" },
+  };
+  const TAKE_PARTS = [["moat", "Moat", ""], ["concentration", "Concentration", " risk"], ["disruption", "Disruption", " risk"], ["management", "Management", ""]];
+  function aiTakeBox(module, c) {
+    const t = state.takes && state.takes.takes && (state.takes.takes[module] || {})[c.ticker];
+    if (!t) return "";
+    const m = MODULES.find((x) => x.key === module);
+    const who = module === "compounders" ? "a compounder investor" : m ? m.name : "this investor";
+    const pill = (kind, v, suffix) => `<span class="pill ${TAKE_TONE[kind][v] || "neutral"}">${esc(v)}${suffix || ""}</span>`;
+    const tiles = TAKE_PARTS.filter(([k]) => t[k]).map(([k, label, suffix]) => `<div class="take-tile">
+        <div class="take-tile-h"><b>${label}</b>${pill(k, t[k].rating, suffix)}</div><p>${esc(t[k].text)}</p></div>`).join("");
+    return `<section class="card take-box" aria-label="Investor's take">
+      <div class="take-top">${avatar(module)}<div class="take-title"><span class="take-badge">AI take</span>
+        <h2>What would ${esc(who)} think?</h2></div>${pill("stance", t.stance)}</div>
+      <p class="take-head">“${esc(t.headline)}”</p>
+      <div class="take-grid">${tiles}</div>
+      ${t.numbers_miss ? `<div class="take-miss"><b>What the numbers miss</b><p>${esc(t.numbers_miss)}</p></div>` : ""}
+      ${t.bottom_line ? `<p class="take-bottom"><b>Bottom line.</b> ${esc(t.bottom_line)}</p>` : ""}
+      <p class="muted small take-foot">Written by Claude (AI) on ${fmtDate(t.generated_at)} from the company's <a href="${esc(t.source)}" target="_blank" rel="noopener">latest 10-K</a>
+        and the screen's numbers${t.screen_verdict ? ` (screen verdict then: ${esc(t.screen_verdict)})` : ""}. An AI's reading in the spirit of ${esc(who)}'s approach, not their own view and not advice. It can be wrong: check the filing.</p>
+    </section>`;
+  }
+
   async function renderDetail(ticker) {
-    await Promise.all([loadBuffett(), loadLynch(), loadDruck()]);
+    await Promise.all([loadTakes(), loadBuffett(), loadLynch(), loadDruck()]);
     const c = state.details[ticker] || (state.details[ticker] = await fetchJSON("buffett/" + encodeURIComponent(ticker) + ".json"));
     if (!c) {
       app.innerHTML = `<div class="crumbs"><a href="#/">Leaderboard</a> / <a href="#/buffett">Warren Buffett</a> / ${esc(ticker)}</div>
@@ -496,6 +528,7 @@
           <div class="muted small" style="margin-top:6px">${price(c.price)} · ${money(c.market_cap)} market cap · ${fmtDate(c.price_as_of)}</div></div>
       </div>
       ${summaryBox(c)}
+      ${aiTakeBox("buffett", c)}
       ${(c.warnings || []).map((w) => `<div class="warn">⚠ ${esc(w)}</div>`).join("")}
       <div class="grid stats">
         <div class="card stat"><div class="label">Quality score</div><div class="value">${c.quality_score.toFixed(0)} / 100</div><div class="sub">${esc(c.quality_grade)} · 80+ is Wonderful</div></div>
@@ -653,7 +686,7 @@
   }
 
   async function renderLynchDetail(ticker) {
-    await Promise.all([loadLynch(), loadBuffett(), loadDruck()]);
+    await Promise.all([loadTakes(), loadLynch(), loadBuffett(), loadDruck()]);
     const c = state.lynchDetails[ticker] || (state.lynchDetails[ticker] = await fetchJSON("lynch/" + encodeURIComponent(ticker) + ".json"));
     const crumbs = `<div class="crumbs"><a href="#/">Leaderboard</a> / <a href="#/lynch">Peter Lynch</a> / ${esc(ticker)}</div>`;
     if (!c) {
@@ -703,6 +736,7 @@
           <div class="muted small" style="margin-top:6px">${price(c.price)} · ${money(c.market_cap)} market cap · ${fmtDate(c.price_as_of)}</div></div>
       </div>
       ${summaryBox(c)}
+      ${aiTakeBox("lynch", c)}
       ${(c.warnings || []).map((w) => `<div class="warn">⚠ ${esc(w)}</div>`).join("")}
       <div class="grid stats">
         <div class="card stat"><div class="label">Lynch category</div><div class="value" style="font-size:22px">${esc(c.category)}</div><div class="sub">${esc(c.category_reason)}</div></div>
@@ -827,7 +861,7 @@
   }
 
   async function renderYoungDetail(ticker) {
-    await Promise.all([loadYoung(), loadBuffett(), loadDruck()]);
+    await Promise.all([loadTakes(), loadYoung(), loadBuffett(), loadDruck()]);
     state.youngDetails = state.youngDetails || {};
     const c = state.youngDetails[ticker] || (state.youngDetails[ticker] = await fetchJSON("young_buffett/" + encodeURIComponent(ticker) + ".json"));
     const crumbs = `<div class="crumbs"><a href="#/">Leaderboard</a> / <a href="#/young-buffett">Young Buffett</a> / ${esc(ticker)}</div>`;
@@ -870,6 +904,7 @@
           <div class="muted small" style="margin-top:6px">${price(c.price)} · ${money(c.market_cap)} market cap · ${fmtDate(c.price_as_of)}</div></div>
       </div>
       ${summaryBox(c)}
+      ${aiTakeBox("young", c)}
       ${flags.map((w) => `<div class="warn">⚠ ${esc(w)}</div>`).join("")}
       <div class="grid stats">
         <div class="card stat"><div class="label">Bargain score</div><div class="value">${c.score.toFixed(0)} / 100</div><div class="sub">Cheapness 50% · safety 30% · small size 20%</div></div>
@@ -993,7 +1028,7 @@
   }
 
   async function renderCompoundersDetail(ticker) {
-    await Promise.all([loadCompounders(), loadBuffett(), loadLynch(), loadDruck()]);
+    await Promise.all([loadTakes(), loadCompounders(), loadBuffett(), loadLynch(), loadDruck()]);
     state.compoundersDetails = state.compoundersDetails || {};
     const c = state.compoundersDetails[ticker] || (state.compoundersDetails[ticker] = await fetchJSON("compounders/" + encodeURIComponent(ticker) + ".json"));
     const crumbs = `<div class="crumbs"><a href="#/">Leaderboard</a> / <a href="#/compounders">Compounders</a> / ${esc(ticker)}</div>`;
@@ -1040,6 +1075,7 @@
           <div class="muted small" style="margin-top:6px">${price(c.price)} · ${money(c.market_cap)} market cap · ${fmtDate(c.price_as_of)}</div></div>
       </div>
       ${summaryBox(c)}
+      ${aiTakeBox("compounders", c)}
       ${(c.notes || []).filter((n) => c.off_list && n.startsWith(c.off_list)).map((n) => `<div class="warn">${esc(n)}</div>`).join("")}
       ${flags.map((w) => `<div class="warn">⚠ ${esc(w)}</div>`).join("")}
       <div class="grid stats">
@@ -1271,7 +1307,7 @@
 
   async function renderQualityDetail(key, ticker) {
     const q = QMOD[key];
-    await Promise.all([loadQuality(key), loadBuffett(), loadLynch(), loadDruck()]);
+    await Promise.all([loadTakes(), loadQuality(key), loadBuffett(), loadLynch(), loadDruck()]);
     const cache = state["qd_" + key] || (state["qd_" + key] = {});
     const c = cache[ticker] || (cache[ticker] = await fetchJSON(q.slug + "/" + encodeURIComponent(ticker) + ".json"));
     const crumbs = `<div class="crumbs"><a href="#/">Leaderboard</a> / <a href="#/${q.href}">${esc(q.title)}</a> / ${esc(ticker)}</div>`;
@@ -1317,6 +1353,7 @@
           <div class="muted small" style="margin-top:6px">${price(c.price)} · ${money(c.market_cap)} market cap · ${fmtDate(c.price_as_of)}</div></div>
       </div>
       ${summaryBox(c)}
+      ${aiTakeBox(key, c)}
       ${lead ? `<div class="warn">${esc((c.notes || [])[0] || "")}</div>` : ""}
       ${flags.map((w) => `<div class="warn">⚠ ${esc(w)}</div>`).join("")}
       <div class="grid stats">
