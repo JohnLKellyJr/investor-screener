@@ -16,9 +16,12 @@ TONES = {
     "young": {1: "good", 2: "good", 3: "near", 4: "near"},
     "compounders": {1: "good", 2: "good", 3: "near"},
     "smith": {1: "good", 2: "near", 3: "near"},
+    "sleep": {1: "good", 2: "near", 3: "near"},
+    "akre": {1: "good", 2: "near", 3: "near"},
 }
-NAMES = {"buffett": "Buffett", "lynch": "Lynch", "young": "Young Buffett", "compounders": "Compounders", "smith": "Terry Smith"}
-ORDER = ("buffett", "lynch", "young", "compounders", "smith")
+NAMES = {"buffett": "Buffett", "lynch": "Lynch", "young": "Young Buffett", "compounders": "Compounders", "smith": "Terry Smith",
+         "sleep": "Nick Sleep", "akre": "Chuck Akre"}
+ORDER = ("buffett", "lynch", "young", "compounders", "smith", "sleep", "akre")
 MAX_POINTS = 4
 
 # Poor ratings worth turning into a plain-English catch: key -> sentence (display value filled in).
@@ -88,8 +91,9 @@ def _noun(res: dict) -> str:
     return "financial company" if res.get("sector_group") == "Financials" else "company"
 
 
-def _headline(b: dict | None, l: dict | None, y: dict | None, c: dict | None = None, s: dict | None = None) -> str:
-    base = b or l or y or c or s
+def _headline(b: dict | None, l: dict | None, y: dict | None, c: dict | None = None, s: dict | None = None,
+              sl: dict | None = None, ak: dict | None = None) -> str:
+    base = b or l or y or c or s or sl or ak
     noun = _noun(base)
     cat = CATEGORY_WORD.get((l or {}).get("category"))
     lead = f"A {cat} {noun}" if cat else f"A {noun}"
@@ -100,6 +104,8 @@ def _headline(b: dict | None, l: dict | None, y: dict | None, c: dict | None = N
         bits.append(f"earning {roe['display']} a year on shareholders' money (10-year median)")
     elif s and s.get("roce") is not None:
         bits.append(f"earning {pct(s['roce'], 0)} a year on the capital it uses")
+    elif ak and ak.get("roic") is not None:
+        bits.append(f"earning {pct(ak['roic'], 0)} a year after tax on the capital it uses")
     g = (l or {}).get("growth_used")
     if g is not None and g > 0:
         bits.append(f"with earnings up about {pct(g)} a year")
@@ -114,7 +120,8 @@ def _headline(b: dict | None, l: dict | None, y: dict | None, c: dict | None = N
     return f"{lead} {body}."
 
 
-def _strengths(b: dict | None, l: dict | None, y: dict | None, c: dict | None = None, s: dict | None = None) -> list[str]:
+def _strengths(b: dict | None, l: dict | None, y: dict | None, c: dict | None = None, s: dict | None = None,
+               sl: dict | None = None, ak: dict | None = None) -> list[str]:
     out: list[str] = []
     if s and _tone("smith", s):
         bits = [f"{pct(s[k], 0)} {w}" for k, w in (("roce", "return on capital"), ("gross_margin", "gross margin"),
@@ -156,13 +163,28 @@ def _strengths(b: dict | None, l: dict | None, y: dict | None, c: dict | None = 
         rec = _metric(y, "earnings_record")
         if rec and rec.get("rating") == "Ideal" and not b:
             out.append(f"Profitable in {rec['display']} years.")
+    if ak and _tone("akre", ak):
+        bits = [f"{pct(ak[k], 0)} {w}" for k, w in (("roic", "return on capital"), ("incremental_roic", "on new capital"),
+                                                    ("eps_growth", "EPS growth a year")) if ak.get(k) is not None]
+        legs = len(ak.get("legs_up") or [])
+        if bits:
+            out.append(f"Chuck Akre: {legs} of 3 legs standing, " + ", ".join(bits) + ".")
+    if sl and _tone("sleep", sl):
+        bits = []
+        if sl.get("revenue_growth") is not None:
+            bits.append(f"sales up {pct(sl['revenue_growth'], 0)} a year")
+        if sl.get("margin_change") is not None and sl["margin_change"] <= 0.01:
+            bits.append("margins held flat or lower while growing")
+        if bits:
+            out.append("Nick Sleep's scale economies: " + " with ".join(bits[:2]) + ".")
     up = _metric(b, "eps_years_up")
     if up and up.get("rating") == "Ideal":
         out.append(f"Earnings grew in {up['display']} years.")
     return out[:MAX_POINTS]
 
 
-def _catches(b: dict | None, l: dict | None, y: dict | None, c: dict | None = None, s: dict | None = None) -> list[str]:
+def _catches(b: dict | None, l: dict | None, y: dict | None, c: dict | None = None, s: dict | None = None,
+             sl: dict | None = None, ak: dict | None = None) -> list[str]:
     out: list[str] = []
     seen: set[str] = set()
 
@@ -172,7 +194,7 @@ def _catches(b: dict | None, l: dict | None, y: dict | None, c: dict | None = No
             seen.add(key)
             out.append(text)
 
-    base = b or l or y or c or s
+    base = b or l or y or c or s or sl or ak
     if base.get("sector_group") == "Financials":
         add(FINANCIAL_CATCH)
         if base.get("sic") == 6351:
@@ -181,13 +203,16 @@ def _catches(b: dict | None, l: dict | None, y: dict | None, c: dict | None = No
         failed = [k["label"] for k in b.get("knockouts", []) if not k.get("passed")]
         if failed:
             add(f"Fails Buffett's knockout test: {failed[0].rstrip('.')}.")
-    for flag in ((y or {}).get("flags") or []) + ((c or {}).get("flags") or []) + ((s or {}).get("flags") or []):
+    for flag in ((y or {}).get("flags") or []) + ((c or {}).get("flags") or []) + ((s or {}).get("flags") or []) \
+            + ((sl or {}).get("flags") or []) + ((ak or {}).get("flags") or []):
         add(_first_sentence(flag))
     if s and _tone("smith", s) and not s.get("price_ok"):
         fy = s.get("fcf_yield")
         add("Terry Smith would wait for a better price: the free cash flow yield is "
             + (f"{pct(fy, 1)}." if fy is not None else "not meaningful."))
-    for res in (b, l, y, c, s):
+    if ak and ak.get("missing_leg") and _tone("akre", ak):
+        add(f"Akre's missing leg: {ak['missing_leg'].lower()}.")
+    for res in (b, l, y, c, s, sl, ak):
         for w in (res or {}).get("warnings", []):
             add(_first_sentence(w))
     for res in (b, l, y):
@@ -202,9 +227,10 @@ def _catches(b: dict | None, l: dict | None, y: dict | None, c: dict | None = No
     return out[:MAX_POINTS]
 
 
-def build(b: dict | None, l: dict | None, y: dict | None, c: dict | None = None, s: dict | None = None) -> dict | None:
+def build(b: dict | None, l: dict | None, y: dict | None, c: dict | None = None, s: dict | None = None,
+          sl: dict | None = None, ak: dict | None = None) -> dict | None:
     """The summary for one company, or None when no investor rates it good or close to good."""
-    res = {"buffett": b, "lynch": l, "young": y, "compounders": c, "smith": s}
+    res = {"buffett": b, "lynch": l, "young": y, "compounders": c, "smith": s, "sleep": sl, "akre": ak}
     tones = {k: _tone(k, r) for k, r in res.items()}
     if not any(tones.values()):
         return None
@@ -217,16 +243,16 @@ def build(b: dict | None, l: dict | None, y: dict | None, c: dict | None = None,
         views.append({"module": key, "name": NAMES[key], "verdict": verdict, "tone": tones[key] or "other"})
     good = [NAMES[k] for k in ORDER if tones[k] == "good"]
     near = [NAMES[k] for k in ORDER if tones[k] == "near"]
-    catches = _catches(b, l, y, c, s)
+    catches = _catches(b, l, y, c, s, sl, ak)
     if good:
         verdict_line = f"Rated a buy by {_names(good)} rules" + (f", and close to one by {_names(near)}" if near else "") + "."
     else:
         verdict_line = f"Close to a buy by {_names(near)} rules, but not there yet."
     return {
-        "headline": _headline(b, l, y, c, s),
+        "headline": _headline(b, l, y, c, s, sl, ak),
         "verdict_line": verdict_line,
         "views": views,
-        "good": _strengths(b, l, y, c, s) or ["Passes the screen's main tests; see each investor's page for the numbers."],
+        "good": _strengths(b, l, y, c, s, sl, ak) or ["Passes the screen's main tests; see each investor's page for the numbers."],
         "catch": catches or ["No major red flags in the numbers. Still read the latest annual report before buying."],
     }
 

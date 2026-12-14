@@ -13,7 +13,11 @@
     { key: "compounders", name: "Compounders", style: "Small companies that could 10× in 10–15 years", live: true,
       photoFile: "img/investors/compounders.jpg", initials: "10×", color: "#7bd44a", href: "compounders" },
     { key: "smith", name: "Terry Smith", style: "Good companies, fair price, do nothing", live: true, initials: "TS",
-      color: "#4f5bd5", href: "terry-smith" },
+      photoFile: "img/investors/terry_smith.jpg", color: "#4f5bd5", href: "terry-smith" },
+    { key: "akre", name: "Chuck Akre", style: "Three-legged stool: business, people, reinvestment", live: true, initials: "CA",
+      photoFile: "img/investors/chuck_akre.jpg", color: "#c58b5a", href: "chuck-akre" },
+    { key: "sleep", name: "Nick Sleep", style: "Scale economies shared", live: true, initials: "NS",
+      photoFile: "img/investors/nick_sleep.jpg", color: "#f2d94e", href: "nick-sleep" },
     { key: "druckenmiller", name: "Stan Druckenmiller", style: "Liquidity and macro trends (+ Soros flag)", live: true, photoFile: "img/investors/druckenmiller.jpg", color: "#ff7a59" },
     { key: "dalio", name: "Ray Dalio", style: "All Weather regimes", color: "#8b7cf6" },
     { key: "camillo", name: "Chris Camillo", style: "Social arbitrage (experimental)", color: "#ff5fa2" },
@@ -182,8 +186,10 @@
   }
 
   async function renderLeaderboard() {
-    const [d, ly, yb, dr, hb, sm] = await Promise.all([loadBuffett(), loadLynch(), loadYoung(), loadDruck(), loadCompounders(), loadSmith()]);
-    const agree = consensus(d, ly, dr, yb, hb, sm);
+    const [d, ly, yb, dr, hb, sm, ak, sl] = await Promise.all([loadBuffett(), loadLynch(), loadYoung(), loadDruck(), loadCompounders(),
+      loadQuality("smith"), loadQuality("akre"), loadQuality("sleep")]);
+    const qd = { smith: sm, akre: ak, sleep: sl };
+    const agree = consensus(d, ly, dr, yb, hb, qd);
     if (!d && !ly && !dr) return emptyState();
     const cols = MODULES.map((m) => {
       const head = `<header class="inv" style="--inv:${m.color}">${avatar(m.key)}<div><a href="#/${m.href || m.key}">${esc(m.name)}</a><div class="style">${esc(m.style)}</div></div></header>`;
@@ -212,12 +218,13 @@
         return `<section class="card col">${head}
           <ol>${items || `<li class="empty muted small" style="padding:16px">No small compounders at a sensible price today.</li>`}</ol></section>`;
       }
-      if (m.key === "smith" && sm) {
-        const top = featured(sm.companies.filter((c) => c.verdict_rank <= 2 && visible(c)));
-        const items = top.map((c, i) => `<li><a href="#/terry-smith/${encodeURIComponent(c.ticker)}"><span class="rank">${i + 1}</span>
-            ${logo(c.ticker)}<span><span class="tk">${esc(c.ticker)}</span> ${smithPill(c.verdict, "", true)}<span class="nm">ROCE ${pct(c.roce, 0)} · FCF yield ${pct(c.fcf_yield, 1)}</span></span></a></li>`).join("");
+      if (QMOD[m.key] && qd[m.key]) {
+        const q = QMOD[m.key];
+        const top = featured(qd[m.key].companies.filter((c) => c.verdict_rank <= 2 && visible(c)));
+        const items = top.map((c, i) => `<li><a href="#/${q.href}/${encodeURIComponent(c.ticker)}"><span class="rank">${i + 1}</span>
+            ${logo(c.ticker)}<span><span class="tk">${esc(c.ticker)}</span> ${qPill(m.key, c.verdict, "", true)}<span class="nm">${q.line(c)}</span></span></a></li>`).join("");
         return `<section class="card col">${head}
-          <ol>${items || `<li class="empty muted small" style="padding:16px">No Fundsmith-grade companies today.</li>`}</ol></section>`;
+          <ol>${items || `<li class="empty muted small" style="padding:16px">${esc(q.empty)}</li>`}</ol></section>`;
       }
       if (m.key === "lynch" && ly) {
         const top = featured(ly.companies.filter((c) => c.verdict_rank <= 2 && !c.too_cheap && visible(c)));
@@ -244,13 +251,13 @@
         <div class="lb-main">${d ? marketCards(d) : ""}<div class="grid board">${cols}</div></div>
         ${agree}
       </div>
-      <p class="note">Buffett column: Wonderful companies (quality score 80+) that passed every knockout, best price first. Young Buffett column: net-nets, Graham bargains, then cheap stocks with one trap flag (shown), from US stocks over $50M. Compounders column: small companies ($50M–$10B) with high returns on capital, fast sales and earnings growth and a P/E of 35 or less, candidates first; housing, fashion and cyclical industries are left out. Terry Smith column: good companies (quality score 80+: high returns on capital, high margins, real cash, little debt, growth, better than their industry) at a fair free cash flow yield first, then the pricey ones. Lynch column: strong stories (score 80+) that are undervalued or fairly priced, best story first; P/Es under 6 are left out until you check why they are so cheap. Druckenmiller column: markets (ETFs, gold, T-bills, bitcoin) with a macro tailwind and a rising price, then those with a rising price alone. Each stock column shows at most 3 companies from one sector, so cheap banks and insurers can't fill a list; the full tables keep them all.${state.hidden.size ? ` Hiding ${state.hidden.size} sector(s); change this on a module page.` : ""}</p>
+      <p class="note">Buffett column: Wonderful companies (quality score 80+) that passed every knockout, best price first. Young Buffett column: net-nets, Graham bargains, then cheap stocks with one trap flag (shown), from US stocks over $50M. Compounders column: small companies ($50M–$10B) with high returns on capital, fast sales and earnings growth and a P/E of 35 or less, candidates first; housing, fashion and cyclical industries are left out. Terry Smith column: good companies (quality score 80+: high returns on capital, high margins, real cash, little debt, growth, better than their industry) at a fair free cash flow yield first, then the pricey ones. Chuck Akre column: companies standing on all three legs (extraordinary business, talented management, reinvestment runway), fair price first. Nick Sleep column: growing companies that keep margins flat and pass savings to customers ("scale economies shared"), fair price first. Lynch column: strong stories (score 80+) that are undervalued or fairly priced, best story first; P/Es under 6 are left out until you check why they are so cheap. Druckenmiller column: markets (ETFs, gold, T-bills, bitcoin) with a macro tailwind and a rising price, then those with a rising price alone. Each stock column shows at most 3 companies from one sector, so cheap banks and insurers can't fill a list; the full tables keep them all.${state.hidden.size ? ` Hiding ${state.hidden.size} sector(s); change this on a module page.` : ""}</p>
 `;
   }
 
   // Where the investors agree: stocks that one investor rates a buy and at least one other rates
   // a buy or highly. Each investor's own verdict is shown; nothing is blended into one score.
-  function consensus(d, ly, dr, yb, hb, sm) {
+  function consensus(d, ly, dr, yb, hb, qd) {
     if (!d || !ly) return "";
     const views = {};
     const add = (t, row, key, level, href, pill) => {
@@ -272,10 +279,10 @@
       const level = c.verdict_rank <= 2 ? 2 : c.verdict_rank === 3 ? 1 : 0;
       if (level) add(c.ticker, c, "compounders", level, "#/compounders/" + encodeURIComponent(c.ticker), compoundersPill(c.verdict, "", true));
     });
-    ((sm && sm.companies) || []).forEach((c) => {
+    Object.entries(qd || {}).forEach(([key, data]) => ((data && data.companies) || []).forEach((c) => {
       const level = c.verdict_rank === 1 ? 2 : c.verdict_rank <= 3 ? 1 : 0;
-      if (level) add(c.ticker, c, "smith", level, "#/terry-smith/" + encodeURIComponent(c.ticker), smithPill(c.verdict, "", true));
-    });
+      if (level) add(c.ticker, c, key, level, `#/${QMOD[key].href}/` + encodeURIComponent(c.ticker), qPill(key, c.verdict, "", true));
+    }));
     // Druckenmiller rates markets, not stocks; his actual 13F holdings count as a supporting view.
     Object.entries((dr && dr.owned) || {}).forEach(([t, o]) => {
       if (views[t]) views[t].list.push({ key: "druckenmiller", level: 1, href: "#/druckenmiller/holdings", rank: 3,
@@ -301,7 +308,7 @@
         <header><span class="agree-badge">★ Consensus</span><h2>Where the investors agree</h2>
           <p>Top ${top.length} stocks that one investor rates a buy and another rates a buy or highly.</p></header>
         <ol>${rows}</ol>
-        <p class="agree-foot">Each investor's own verdict is shown; nothing is averaged. "Highly" means Buffett's Watchlist, Lynch's Watchlist or "Cheap, check the story", Young Buffett's "Cheap, check the traps", Compounders' "Great engine, wait for price", Terry Smith's "Pricey" or "Nearly", or Druckenmiller owning it (latest 13F). The number is how many investors rate it well. At most 2 of the 5 come from one sector.</p>
+        <p class="agree-foot">Each investor's own verdict is shown; nothing is averaged. "Highly" means Buffett's Watchlist, Lynch's Watchlist or "Cheap, check the story", Young Buffett's "Cheap, check the traps", Compounders' "Great engine, wait for price", the "Pricey", "Nearly", "Early" or "Two legs" verdicts of Smith, Sleep and Akre, or Druckenmiller owning it (latest 13F). The number is how many investors rate it well. At most 2 of the 5 come from one sector.</p>
       </aside>`;
   }
 
@@ -418,12 +425,12 @@
 
   // ------------------------------------------------------------------ company detail
   // Plain-English summary for stocks at least one investor rates good or close to good (built by the pipeline).
-  const SUMMARY_LINK = { buffett: "#/buffett/", lynch: "#/lynch/", young: "#/young-buffett/", compounders: "#/compounders/", smith: "#/terry-smith/" };
+  const SUMMARY_LINK = { buffett: "#/buffett/", lynch: "#/lynch/", young: "#/young-buffett/", compounders: "#/compounders/", smith: "#/terry-smith/", sleep: "#/nick-sleep/", akre: "#/chuck-akre/" };
   function summaryBox(c) {
     const s = c.summary;
     if (!s) return "";
     const pill = (v) => v.verdict === "Knocked out" ? '<span class="pill bad">Knocked out</span>'
-      : v.module === "buffett" ? verdictPill(v.verdict) : v.module === "lynch" ? lynchPill(v.verdict) : v.module === "compounders" ? compoundersPill(v.verdict) : v.module === "smith" ? smithPill(v.verdict) : youngPill(v.verdict);
+      : v.module === "buffett" ? verdictPill(v.verdict) : v.module === "lynch" ? lynchPill(v.verdict) : v.module === "compounders" ? compoundersPill(v.verdict) : QMOD[v.module] ? qPill(v.module, v.verdict) : youngPill(v.verdict);
     const views = s.views.map((v) => `<a class="sum-view" href="${SUMMARY_LINK[v.module]}${encodeURIComponent(c.ticker)}">${avatar(v.module)}<span>${esc(v.name)}</span>${pill(v)}</a>`).join("");
     const list = (xs, cls, mark) => `<ul class="sum-list ${cls}">${xs.map((x) => `<li><span class="mark">${mark}</span>${esc(x)}</li>`).join("")}</ul>`;
     return `<section class="card summary-box" aria-label="Summary">
@@ -1056,97 +1063,194 @@
       </div>`;
   }
 
-  // ------------------------------------------------------------------ Terry Smith (Fundsmith: buy good companies, don't overpay, do nothing)
-  const SMITH_TONE = { "Good company, fair price": "good", "Good company, pricey": "mid", "Nearly Fundsmith quality": "mid",
-    "Outside his circle": "neutral", "Not Fundsmith quality": "bad" };
-  const SMITH_SHORT = { "Good company, fair price": "Smith buy", "Good company, pricey": "Pricey", "Nearly Fundsmith quality": "Nearly" };
-  const smithPill = (v, cls = "", short = false) => `<span class="pill ${SMITH_TONE[v] || "neutral"} ${cls}">${esc((short && SMITH_SHORT[v]) || v || "–")}</span>`;
-  const fundsmithPill = (o) => `<span class="pill good" title="In Fundsmith LLP's latest 13F filing (its US-listed holdings)">Fundsmith owns it${o && o.weight != null ? " · " + pct(o.weight, 1) : ""}</span>`;
+  // ------------------------------------------------------------------ Quality investors: Terry Smith, Nick Sleep, Chuck Akre
+  // One page layout, configured per investor below. Each keeps its own rules, verdicts and wording.
+  const ownedBy = (c) => c.fund_owns || c.fundsmith_owns;
+  const QMOD = {
+    smith: {
+      slug: "terry_smith", href: "terry-smith", title: "Terry Smith", subtitle: "Fundsmith: buy good companies, don't overpay, do nothing",
+      fund: "Fundsmith", fundFull: "Fundsmith LLP", doc: "terry_smith.md", who: "Smith", testsTitle: "Smith's tests",
+      tone: { "Good company, fair price": "good", "Good company, pricey": "mid", "Nearly Fundsmith quality": "mid",
+        "Outside his circle": "neutral", "Not Fundsmith quality": "bad" },
+      short: { "Good company, fair price": "Smith buy", "Good company, pricey": "Pricey", "Nearly Fundsmith quality": "Nearly" },
+      line: (c) => `ROCE ${pct(c.roce, 0)} · FCF yield ${pct(c.fcf_yield, 1)}`,
+      empty: "No Fundsmith-grade companies today.",
+      lede: `Terry Smith has run the Fundsmith Equity Fund since 2010. Every year his letter compares the fund's companies with the market on the same few numbers: return on capital, gross and operating margins, cash conversion and interest cover, then free cash flow yield for the price. This screen uses those numbers, adds a check against each company's own industry, and leaves out the industries he avoids.`,
+      playbookTitle: "How Smith plays it",
+      playbook: `<li><b>Buy good companies.</b> High returns on capital in cash, from businesses that sell many small, repeat items, with a moat and room to reinvest. His fund's companies average about 32% return on capital, 60% gross margins and 27% operating margins, about double the market.</li>
+          <li><b>Don't overpay.</b> He looks at free cash flow yield (cash profit ÷ market value). A good company growing 10% a year at a 3–4% yield can beat a cheap, poor one over time. His fund's yield was 3.2% at the end of 2024.</li>
+          <li><b>Do nothing.</b> Hold for years and keep trading low. Sell when a company stops being good (returns fade), not when the price wobbles.</li>`,
+      stat: (d, v) => `<div class="card stat"><div class="label">Good companies</div><div class="value">${(v["Good company, fair price"] || 0) + (v["Good company, pricey"] || 0)}</div><div class="sub">Quality score 80+ · ${v["Good company, fair price"] || 0} at a fair price with no red flags</div></div>`,
+      columns: [["roce", "ROCE", "Return on capital employed, median of up to 10 years", (c) => pct(c.roce, 0)],
+        ["gross_margin", "Gross margin", "", (c) => pct(c.gross_margin, 0)],
+        ["operating_margin", "Op. margin", "Last 12 months", (c) => pct(c.operating_margin, 0)],
+        ["cash_conversion", "Cash conv.", "Free cash flow ÷ net income, 5 years", (c) => pct(c.cash_conversion, 0)],
+        ["revenue_growth", "Sales growth", "Revenue growth per year, last 5 years", (c) => pct(c.revenue_growth, 0)],
+        ["fcf_yield", "FCF yield", "Free cash flow after stock pay ÷ market cap", (c) => pct(c.fcf_yield, 1)]],
+      tableNote: `Quality score (0–100): returns 25%, moat and margins 20%, better than rivals 15%, cash 15%, growth 15%, balance sheet 10%. Price is judged separately: free cash flow yield 2%+ and yield plus growth 8%+ count as a fair price. Within each verdict, stocks with the fewest red flags come first, then the highest quality. Banks, insurers, REITs and utilities are left out; "Outside his circle" holds cyclical industries (oil, metals, chemicals, autos, airlines and similar), construction, housing and mining, which Smith avoids.`,
+      extraPill: (c) => (c.outside_circle ? ` <span class="pill neutral">${esc(c.outside_circle)}</span>` : ""),
+      detailStats: (c) => {
+        const pm = (c.peers || {}).operating_margin;
+        return `<div class="card stat"><div class="label">Return on capital employed</div><div class="value">${pct(c.roce, 0)}</div><div class="sub">Median of ${c.years_of_data} years · Fundsmith's companies 32%, S&P 500 16%</div></div>
+        <div class="card stat"><div class="label">Margins</div><div class="value">${pct(c.gross_margin, 0)}</div><div class="sub">Gross · operating ${pct(c.operating_margin, 0)}${pm ? ` (industry median ${pct(pm.median, 0)})` : ""}</div></div>
+        <div class="card stat"><div class="label">Free cash flow yield</div><div class="value">${pct(c.fcf_yield, 1)}</div>
+          <div class="sub">${c.price_ok ? "A fair price by Smith's test" : "Pricey by Smith's test"} · with growth ${pct(c.implied_return, 1)} a year</div></div>`;
+      },
+      history: [["Revenue", (h) => money(h.revenue)], ["Gross margin", (h) => pct(h.gross_margin, 0)], ["Op. margin", (h) => pct(h.operating_margin, 0)],
+        ["ROCE", (h) => pct(h.roce, 0)], ["Free cash flow", (h) => money(h.free_cash_flow)], ["Stock pay", (h) => money(h.sbc)]],
+      notes: "ROCE = operating profit ÷ average (equity + debt − cash), goodwill included. Free cash flow yield = (operating cash flow − capital spending − stock pay) ÷ market cap; Smith counts stock pay as a cost. Industry = other US-listed companies scored here with the same SIC code, so foreign rivals are not counted.",
+      warnFirstNote: (c) => !!c.outside_circle,
+    },
+    sleep: {
+      slug: "nick_sleep", href: "nick-sleep", title: "Nick Sleep", subtitle: "Nomad: scale economies shared",
+      doc: "nick_sleep.md", who: "Sleep", testsTitle: "Sleep's tests",
+      tone: { "Scale economies shared": "good", "Scale story, pricey": "mid", "Early scale story": "mid", "Not a scale-economies business": "bad" },
+      short: { "Scale economies shared": "Sleep buy", "Scale story, pricey": "Pricey", "Early scale story": "Early" },
+      line: (c) => `Sales +${pct(c.revenue_growth, 0)} · ${num(c.capital_turnover, 1)}× turnover`,
+      empty: "No scale-economies businesses today.",
+      lede: `Nick Sleep and Qais Zakaria ran the Nomad Investment Partnership from 2001 to 2014 and returned about 921% before fees. Their favourite business model was "scale economies shared": a company grows, uses its size to cut costs, and hands the savings to customers as lower prices, which brings more customers and more scale. Costco, Amazon and Ryanair were the classic examples, and all three looked expensive on reported profits for years. So this screen does not ask for high margins; it asks for growing sales, margins held flat while growing, fast-turning capital and reinvestment, and prices the stock on gross profit.`,
+      playbookTitle: "How Sleep played it",
+      playbook: `<li><b>Find the flywheel.</b> Lower prices bring more customers; more customers bring scale; scale lowers costs, which funds lower prices again. The company chooses to share its savings rather than keep them.</li>
+          <li><b>Judge the destination, not this year's profit.</b> Companies that invest for the long term often show thin profits. Sleep cared about where the business would be in 10–20 years.</li>
+          <li><b>Own few, hold long.</b> Nomad ended with most of its money in a handful of companies (Amazon, Costco, Berkshire) held for many years. Nomad closed in 2014, so there is no current holdings list.</li>`,
+      stat: (d, v) => `<div class="card stat"><div class="label">Scale-economies businesses</div><div class="value">${(v["Scale economies shared"] || 0) + (v["Scale story, pricey"] || 0)}</div><div class="sub">Score 75+ · ${v["Scale economies shared"] || 0} at a fair price with no red flags</div></div>`,
+      columns: [["revenue_growth", "Sales growth", "Revenue growth per year, last 5 years", (c) => pct(c.revenue_growth, 0)],
+        ["margin_change", "Margin change", "Gross margin change over 5 years (points)", (c) => (c.margin_change == null ? "–" : (c.margin_change >= 0 ? "+" : "") + (c.margin_change * 100).toFixed(1))],
+        ["capital_turnover", "Turnover", "Sales ÷ invested capital", (c) => (c.capital_turnover == null ? "–" : num(c.capital_turnover, 1) + "×")],
+        ["roic", "ROIC", "Return on invested capital, 5-year median", (c) => pct(c.roic, 0)],
+        ["gross_margin", "Gross margin", "", (c) => pct(c.gross_margin, 0)],
+        ["price_to_gross_profit", "Price ÷ gross profit", "Market value ÷ gross profit", (c) => (c.price_to_gross_profit == null ? "–" : num(c.price_to_gross_profit, 1) + "×")]],
+      tableNote: `Score (0–100): growing scale 30%, sharing the savings 25%, return on capital 20%, reinvesting 15%, owner-like 10%. Price is judged separately: market value up to 8× gross profit is fair. "Margin change" in points: flat or falling while sales grow means savings are passed on. Banks, insurers, REITs and utilities are left out.`,
+      extraPill: () => "",
+      detailStats: (c) => `<div class="card stat"><div class="label">Sales growth</div><div class="value">${pct(c.revenue_growth, 0)}</div><div class="sub">A year over 5 years</div></div>
+        <div class="card stat"><div class="label">Margin while growing</div><div class="value">${c.margin_change == null ? "–" : (c.margin_change >= 0 ? "+" : "") + (c.margin_change * 100).toFixed(1) + " pts"}</div><div class="sub">5-year change · flat or lower means savings shared</div></div>
+        <div class="card stat"><div class="label">Price ÷ gross profit</div><div class="value">${c.price_to_gross_profit == null ? "–" : num(c.price_to_gross_profit, 1) + "×"}</div><div class="sub">${c.price_ok ? "A fair price by this test" : "Pricey by this test"} · ROIC ${pct(c.roic, 0)}</div></div>`,
+      history: [["Revenue", (h) => money(h.revenue)], ["Gross margin", (h) => pct(h.gross_margin, 0)], ["Op. margin", (h) => pct(h.operating_margin, 0)],
+        ["ROIC", (h) => pct(h.roic, 0)], ["Invested capital", (h) => money(h.invested_capital)], ["Net income", (h) => money(h.net_income)]],
+      notes: "ROIC = after-tax operating profit ÷ (debt + equity − cash). Turnover = sales ÷ the same capital. A screen can't see prices against rivals, so the questions on the left matter more here than for the other investors.",
+    },
+    akre: {
+      slug: "chuck_akre", href: "chuck-akre", title: "Chuck Akre", subtitle: "The three-legged stool",
+      fund: "Akre", fundFull: "Akre Capital Management", doc: "chuck_akre.md", who: "Akre", testsTitle: "Akre's three legs",
+      tone: { "Three legs, fair price": "good", "Three legs, pricey": "mid", "Two legs standing": "mid", "Not an Akre business": "bad" },
+      short: { "Three legs, fair price": "Akre buy", "Three legs, pricey": "Pricey", "Two legs standing": "Two legs" },
+      line: (c) => `ROIC ${pct(c.roic, 0)} · FCF yield ${pct(c.fcf_yield, 1)}`,
+      empty: "No three-legged stools today.",
+      lede: `Chuck Akre founded Akre Capital Management in 1989; his successors run the Akre Focus Fund the same way. He looks for a "three-legged stool": an extraordinary business (high returns on capital, lots of free cash flow), talented management with integrity who allocate capital well, and a long runway to reinvest at those high returns. A stool with a missing leg falls over, so a buy needs all three, then a price that doesn't spoil the compounding.`,
+      playbookTitle: "How Akre plays it",
+      playbook: `<li><b>All three legs.</b> Great returns without reinvestment room is a cash cow; room without returns destroys value; both without good managers gets wasted.</li>
+          <li><b>Compounding machines.</b> Earnings per share should grow with the return on reinvested capital. Akre held his best ideas (Mastercard, American Tower, Moody's) for well over a decade.</li>
+          <li><b>Don't overpay, then wait.</b> He prefers to buy at a reasonable multiple of free cash flow and let the business do the work.</li>`,
+      stat: (d, v) => `<div class="card stat"><div class="label">All three legs</div><div class="value">${(d.counts || {}).three_legs ?? 0}</div><div class="sub">${v["Three legs, fair price"] || 0} at a fair price with no red flags</div></div>`,
+      columns: [["roic", "ROIC", "Return on invested capital, median of up to 10 years", (c) => pct(c.roic, 0)],
+        ["incremental_roic", "Return on new capital", "Extra profit ÷ extra capital, 5 years", (c) => pct(c.incremental_roic, 0)],
+        ["reinvestment_rate", "Reinvested", "Share of profit reinvested, 5 years", (c) => pct(c.reinvestment_rate, 0)],
+        ["eps_growth", "EPS growth", "Per year, last 5 years", (c) => pct(c.eps_growth, 0)],
+        ["share_change", "Shares/yr", "Share count change per year, 5 years", (c) => (c.share_change == null ? "–" : (c.share_change >= 0 ? "+" : "") + (c.share_change * 100).toFixed(1) + "%")],
+        ["fcf_yield", "FCF yield", "Free cash flow after stock pay ÷ market cap", (c) => pct(c.fcf_yield, 1)]],
+      tableNote: `Score (0–100): extraordinary business 40%, talented management 30%, reinvestment runway 30%. A leg stands when it earns 70% of its points (business) or 60% (management, runway). Price is judged separately: a free cash flow yield of 3%+ (33× or less) is fair. "Two legs standing" needs the business leg. Banks, insurers, REITs and utilities are left out.`,
+      extraPill: (c) => (c.missing_leg ? ` <span class="pill neutral" title="The leg that doesn't stand">Missing: ${esc(c.missing_leg.toLowerCase())}</span>` : ""),
+      detailStats: (c) => {
+        const L = c.legs || {};
+        const leg = (k) => `${(c.legs_up || []).includes(k) ? "✓" : "✗"} ${L[k] == null ? "–" : Math.round(L[k] * 100) + "%"}`;
+        return `<div class="card stat"><div class="label">The three legs</div><div class="value" style="font-size:18px;line-height:1.5">${leg("Extraordinary business")} business<br>${leg("Talented management")} management<br>${leg("Reinvestment runway")} runway</div></div>
+        <div class="card stat"><div class="label">Return on invested capital</div><div class="value">${pct(c.roic, 0)}</div><div class="sub">Median · on new capital ${pct(c.incremental_roic, 0)} · FCF margin ${pct(c.fcf_margin, 0)}</div></div>
+        <div class="card stat"><div class="label">Free cash flow yield</div><div class="value">${pct(c.fcf_yield, 1)}</div><div class="sub">${c.price_ok ? "A fair price by this test" : "Pricey by this test"} · EPS ${pct(c.eps_growth, 0)} a year</div></div>`;
+      },
+      history: [["Revenue", (h) => money(h.revenue)], ["EPS", (h) => (h.eps == null ? "–" : "$" + h.eps.toFixed(2))], ["ROIC", (h) => pct(h.roic, 0)],
+        ["Free cash flow", (h) => money(h.free_cash_flow)], ["Invested capital", (h) => money(h.invested_capital)], ["Diluted shares", (h) => (h.shares == null ? "–" : (h.shares / 1e6).toFixed(0) + "M")]],
+      notes: "ROIC = after-tax operating profit ÷ (debt + equity − cash). Return on new capital = change in after-tax operating profit ÷ change in invested capital over 5 years. Insider ownership counts shares officers and directors reported in SEC Forms 3, 4 and 5 over the last year, so it can miss people who didn't file.",
+    },
+  };
+  const qPill = (key, v, cls = "", short = false) => { const q = QMOD[key]; return `<span class="pill ${q.tone[v] || "neutral"} ${cls}">${esc((short && q.short[v]) || v || "–")}</span>`; };
+  const smithPill = (v, cls, short) => qPill("smith", v, cls, short);
+  const fundPill = (key, o) => { const q = QMOD[key]; return `<span class="pill good" title="In ${esc(q.fundFull)}'s latest 13F filing (its US-listed holdings)">${esc(q.fund)} owns it${o && o.weight != null ? " · " + pct(o.weight, 1) : ""}</span>`; };
 
-  async function loadSmith() {
-    if (state.smith === undefined) state.smith = (await fetchJSON("terry_smith.json")) || null;
-    return state.smith;
+  async function loadQuality(key) {
+    const sk = "q_" + key;
+    if (state[sk] === undefined) state[sk] = (await fetchJSON(QMOD[key].slug + ".json")) || null;
+    return state[sk];
   }
+  const loadSmith = () => loadQuality("smith");
 
-  async function renderSmith(keepSectorsOpen) {
-    const d = await loadSmith();
-    const crumbs = `<div class="crumbs"><a href="#/">Leaderboard</a> / Terry Smith</div>`;
+  async function renderQuality(key, keepSectorsOpen) {
+    const q = QMOD[key];
+    const d = await loadQuality(key);
+    const st = state["qs_" + key] || (state["qs_" + key] = { filter: null, search: "", sort: null });
+    const crumbs = `<div class="crumbs"><a href="#/">Leaderboard</a> / ${esc(q.title)}</div>`;
     if (!d) {
-      app.innerHTML = `${crumbs}<div class="card empty-state"><h2>No Terry Smith data yet</h2>
+      app.innerHTML = `${crumbs}<div class="card empty-state"><h2>No ${esc(q.title)} data yet</h2>
         <p class="muted">It appears after the next pipeline run (click "Run workflow" in GitHub Actions).</p></div>`;
       return;
     }
     const counts = {};
     d.companies.filter(visible).forEach((c) => { counts[c.verdict] = (counts[c.verdict] || 0) + 1; });
-    const order = d.verdict_order || Object.keys(SMITH_TONE);
-    const chips = [`<button class="chip ${state.smithFilter ? "" : "sel"}" data-v="">All <span>${d.companies.filter(visible).length}</span></button>`]
-      .concat(order.map((v) => `<button class="chip ${state.smithFilter === v ? "sel" : ""}" data-v="${esc(v)}">${esc(v)} <span>${counts[v] || 0}</span></button>`))
-      .concat(d.counts && d.counts.fundsmith_owned ? [`<button class="chip ${state.smithFilter === "__owned" ? "sel" : ""}" data-v="__owned">Fundsmith owns <span>${d.counts.fundsmith_owned}</span></button>`] : []).join("");
-    const c = d.counts || {};
-    const v = c.verdicts || {};
+    const order = d.verdict_order || Object.keys(q.tone);
+    const nOwned = (d.counts || {}).fund_owned ?? (d.counts || {}).fundsmith_owned;
+    const chips = [`<button class="chip ${st.filter ? "" : "sel"}" data-v="">All <span>${d.companies.filter(visible).length}</span></button>`]
+      .concat(order.map((v) => `<button class="chip ${st.filter === v ? "sel" : ""}" data-v="${esc(v)}">${esc(v)} <span>${counts[v] || 0}</span></button>`))
+      .concat(q.fund && nOwned ? [`<button class="chip ${st.filter === "__owned" ? "sel" : ""}" data-v="__owned">${esc(q.fund)} owns <span>${nOwned}</span></button>`] : []).join("");
+    const v = (d.counts || {}).verdicts || {};
     const h = d.holdings;
     const held = h ? h.positions.filter((p) => !p.put_call).slice(0, 12).map((p) => {
       const inList = p.ticker && d.companies.some((x) => x.ticker === p.ticker);
       const label = esc(p.ticker || p.issuer);
-      return `<li>${inList ? `<a href="#/terry-smith/${encodeURIComponent(p.ticker)}">${label}</a>` : label} <span class="muted small">${pct(p.weight, 1)}${p.change && p.change !== "Unchanged" ? " · " + esc(p.change) : ""}</span></li>`;
+      return `<li>${inList ? `<a href="#/${q.href}/${encodeURIComponent(p.ticker)}">${label}</a>` : label} <span class="muted small">${pct(p.weight, 1)}${p.change && p.change !== "Unchanged" ? " · " + esc(p.change) : ""}</span></li>`;
     }).join("") : "";
+    const fundStat = q.fund ? `<div class="card stat"><div class="label">${esc(q.fund)} owns</div><div class="value">${h ? h.positions.filter((p) => !p.put_call).length : "–"}</div><div class="sub">${h ? `US-listed holdings, 13F for ${esc(h.period)} · <a href="${esc(h.url)}" target="_blank" rel="noopener">filing</a>` : "13F not available this run"}</div></div>` : "";
+    const side = q.fund
+      ? `<div class="card"><h2>What ${esc(q.fund)} owns now</h2>${held ? `<ul class="holdlist">${held}</ul><p class="note">${esc(q.fundFull)}'s latest 13F (US-listed shares only). Largest first.</p>` : '<p class="muted small">The 13F filing was not available this run.</p>'}</div>`
+      : `<div class="card"><h2>Before you buy</h2><p class="note" style="margin-top:-6px">The numbers can only hint at a flywheel. Check these yourself.</p><ul class="checks">${["Are its prices lower than rivals', and falling over time?", "Do customers come back because it is the best deal, not because they are locked in?", "Is it spending on the long term (lower prices, better service) even when it hurts this year's profit?"].map((x) => `<li><span class="mark">?</span><div>${esc(x)}</div></li>`).join("")}</ul></div>`;
+    const cols = q.columns.map(([k, label, title]) => `<th class="sortable num" data-sort="${k}"${title ? ` title="${esc(title)}"` : ""}>${esc(label)}</th>`).join("");
     app.innerHTML = `${crumbs}
-      <h1 class="co">${avatar("smith", true)}<span>Terry Smith <span class="muted" style="font-weight:500">Fundsmith: buy good companies, don't overpay, do nothing</span></span></h1>
-      <p class="lede">${esc(d.question)} Terry Smith has run the Fundsmith Equity Fund since 2010. Every year his letter compares the fund's companies with the market on the same few numbers: return on capital, gross and operating margins, cash conversion and interest cover, then free cash flow yield for the price. This screen uses those numbers, adds a check against each company's own industry, and leaves out the industries he avoids. <a href="https://github.com/JohnLKellyJr/investor-screener/blob/main/docs/modules/terry_smith.md" target="_blank" rel="noopener">Read the rules</a>.</p>
+      <h1 class="co">${avatar(key, true)}<span>${esc(q.title)} <span class="muted" style="font-weight:500">${esc(q.subtitle)}</span></span></h1>
+      <p class="lede">${esc(d.question)} ${q.lede} <a href="https://github.com/JohnLKellyJr/investor-screener/blob/main/docs/modules/${q.doc}" target="_blank" rel="noopener">Read the rules</a>.</p>
       <div class="grid stats">
         <div class="card stat"><div class="label">Stocks scored</div><div class="value">${d.companies.length}</div><div class="sub">${esc((d.universe || {}).description || "")}</div></div>
-        <div class="card stat"><div class="label">Good companies</div><div class="value">${(v["Good company, fair price"] || 0) + (v["Good company, pricey"] || 0)}</div><div class="sub">Quality score 80+ · ${v["Good company, fair price"] || 0} at a fair price with no red flags</div></div>
-        <div class="card stat"><div class="label">Fundsmith owns</div><div class="value">${h ? h.positions.filter((p) => !p.put_call).length : "–"}</div><div class="sub">${h ? `US-listed holdings, 13F for ${esc(h.period)} · <a href="${esc(h.url)}" target="_blank" rel="noopener">filing</a>` : "13F not available this run"}</div></div>
+        ${q.stat(d, v)}
+        ${fundStat}
         <div class="card stat"><div class="label">Data updated</div><div class="value" style="font-size:20px">${fmtDate(d.generated_at)}</div><div class="sub">SEC filings, end-of-day prices</div></div>
       </div>
       <div class="grid two section">
-        <div class="card playbook"><h2>How Smith plays it</h2><ul>
-          <li><b>Buy good companies.</b> High returns on capital in cash, from businesses that sell many small, repeat items, with a moat and room to reinvest. His fund's companies average about 32% return on capital, 60% gross margins and 27% operating margins, about double the market.</li>
-          <li><b>Don't overpay.</b> He looks at free cash flow yield (cash profit ÷ market value). A good company growing 10% a year at a 3–4% yield can beat a cheap, poor one over time. His fund's yield was 3.2% at the end of 2024.</li>
-          <li><b>Do nothing.</b> Hold for years and keep trading low. Sell when a company stops being good (returns fade), not when the price wobbles.</li></ul></div>
-        <div class="card"><h2>What Fundsmith owns now</h2>${held ? `<ul class="holdlist">${held}</ul><p class="note">Fundsmith LLP's latest 13F (US-listed shares only; its European holdings are not in it). Largest first.</p>` : '<p class="muted small">The 13F filing was not available this run.</p>'}</div>
+        <div class="card playbook"><h2>${esc(q.playbookTitle)}</h2><ul>${q.playbook}</ul></div>
+        ${side}
       </div>
       <h2>Verdicts</h2>
       <div class="chips">${chips}</div>
       <div class="card section">
         <div class="toolbar">
-          <input id="q" type="search" placeholder="Search ticker or name" value="${esc(state.smithSearch || "")}">
+          <input id="q" type="search" placeholder="Search ticker or name" value="${esc(st.search || "")}">
           ${sectorPicker(d)}
           <span class="muted small" id="count"></span>
         </div>
         <div class="table-wrap"><table id="tbl"><thead><tr>
           <th>#</th><th class="sortable" data-sort="ticker">Company</th><th>Verdict</th>
-          <th class="sortable num" data-sort="quality_score">Quality</th>
-          <th class="sortable num" data-sort="roce" title="Return on capital employed, median of up to 10 years">ROCE</th>
-          <th class="sortable num" data-sort="gross_margin">Gross margin</th>
-          <th class="sortable num" data-sort="operating_margin" title="Last 12 months">Op. margin</th>
-          <th class="sortable num" data-sort="cash_conversion" title="Free cash flow ÷ net income, 5 years">Cash conv.</th>
-          <th class="sortable num" data-sort="revenue_growth" title="Revenue growth per year, last 5 years">Sales growth</th>
-          <th class="sortable num" data-sort="fcf_yield" title="Free cash flow after stock pay ÷ market cap">FCF yield</th>
+          <th class="sortable num" data-sort="quality_score">Score</th>${cols}
           <th class="sortable num" data-sort="market_cap">Market cap</th></tr></thead><tbody></tbody></table></div>
-        <p class="note">Quality score (0–100): returns 25%, moat and margins 20%, better than rivals 15%, cash 15%, growth 15%, balance sheet 10%. Price is judged separately: free cash flow yield 2%+ and yield plus growth 8%+ count as a fair price. Within each verdict, stocks with the fewest red flags come first, then the highest quality. Banks, insurers, REITs and utilities are left out; "Outside his circle" holds cyclical industries (oil, metals, chemicals, autos, airlines and similar), construction, housing and mining, which Smith avoids.</p>
+        <p class="note">${q.tableNote}</p>
       </div>`;
-    app.querySelectorAll(".chip").forEach((b) => b.addEventListener("click", () => { state.smithFilter = b.dataset.v || null; renderSmith(); }));
-    document.getElementById("q").addEventListener("input", (e) => { state.smithSearch = e.target.value; fillSmith(d); });
+    app.querySelectorAll(".chip").forEach((b) => b.addEventListener("click", () => { st.filter = b.dataset.v || null; renderQuality(key); }));
+    document.getElementById("q").addEventListener("input", (e) => { st.search = e.target.value; fillQuality(key, d); });
     app.querySelectorAll("th.sortable").forEach((th) => th.addEventListener("click", () => {
-      const key = th.dataset.sort;
-      const asc = ["ticker", "market_cap"].includes(key);
-      state.smithSort = state.smithSort && state.smithSort.key === key ? { key, dir: -state.smithSort.dir } : { key, dir: asc ? 1 : -1 };
-      fillSmith(d);
+      const k = th.dataset.sort;
+      const asc = ["ticker", "market_cap", "price_to_gross_profit", "share_change"].includes(k);
+      st.sort = st.sort && st.sort.key === k ? { key: k, dir: -st.sort.dir } : { key: k, dir: asc ? 1 : -1 };
+      fillQuality(key, d);
     }));
-    wireSectorPicker((open) => { renderSmith(open); });
+    wireSectorPicker((open) => { renderQuality(key, open); });
     if (keepSectorsOpen) { const det = app.querySelector("details.sectors"); if (det) det.open = true; }
-    fillSmith(d);
+    fillQuality(key, d);
   }
 
-  function fillSmith(d) {
-    const f = state.smithFilter;
-    let rows = d.companies.filter((c) => matches(c, state.smithSearch || "") && visible(c)
-      && (!f || (f === "__owned" ? c.fundsmith_owns : c.verdict === f)));
-    if (state.smithSort) {
-      const { key, dir } = state.smithSort;
+  function fillQuality(key, d) {
+    const q = QMOD[key];
+    const st = state["qs_" + key];
+    let rows = d.companies.filter((c) => matches(c, st.search || "") && visible(c)
+      && (!st.filter || (st.filter === "__owned" ? ownedBy(c) : c.verdict === st.filter)));
+    if (st.sort) {
+      const { key: k, dir } = st.sort;
       rows = rows.slice().sort((a, b) => {
-        const x = a[key], y = b[key];
+        const x = a[k], y = b[k];
         if (x == null) return 1;
         if (y == null) return -1;
         return (x > y ? 1 : x < y ? -1 : 0) * dir;
@@ -1157,32 +1261,29 @@
     tb.innerHTML = rows.slice(0, 400).map((c, i) => `<tr class="link" data-t="${esc(c.ticker)}">
       <td class="muted small">${i + 1}</td>
       <td><div class="co">${logo(c.ticker)}<div><b>${esc(c.ticker)}</b> <span class="muted small">${esc(c.name)}</span><div class="muted small">${esc(c.sector_group || "")}</div></div></div></td>
-      <td>${smithPill(c.verdict)}${c.fundsmith_owns ? ` ${fundsmithPill((d.owned || {})[c.ticker])}` : ""}${c.outside_circle ? ` <span class="pill neutral">${esc(c.outside_circle)}</span>` : ""}${(c.flags || []).map((x) => ` <span class="pill mid" title="Red flag">${esc(x)}</span>`).join("")}</td>
+      <td>${qPill(key, c.verdict)}${ownedBy(c) ? ` ${fundPill(key, (d.owned || {})[c.ticker])}` : ""}${q.extraPill(c)}${(c.flags || []).map((x) => ` <span class="pill mid" title="Red flag">${esc(x)}</span>`).join("")}</td>
       <td class="num">${c.quality_score.toFixed(0)}<span class="bar"><i style="width:${Math.max(0, Math.min(100, c.quality_score))}%"></i></span></td>
-      <td class="num">${pct(c.roce, 0)}</td>
-      <td class="num">${pct(c.gross_margin, 0)}</td>
-      <td class="num">${pct(c.operating_margin, 0)}</td>
-      <td class="num">${pct(c.cash_conversion, 0)}</td>
-      <td class="num">${pct(c.revenue_growth, 0)}</td>
-      <td class="num">${pct(c.fcf_yield, 1)}</td>
-      <td class="num">${money(c.market_cap)}</td></tr>`).join("") || `<tr><td colspan="11" class="muted">No companies match.</td></tr>`;
-    tb.querySelectorAll("tr.link").forEach((tr) => tr.addEventListener("click", () => { location.hash = "#/terry-smith/" + encodeURIComponent(tr.dataset.t); }));
+      ${q.columns.map(([, , , f]) => `<td class="num">${f(c)}</td>`).join("")}
+      <td class="num">${money(c.market_cap)}</td></tr>`).join("") || `<tr><td colspan="${q.columns.length + 5}" class="muted">No companies match.</td></tr>`;
+    tb.querySelectorAll("tr.link").forEach((tr) => tr.addEventListener("click", () => { location.hash = `#/${q.href}/` + encodeURIComponent(tr.dataset.t); }));
   }
 
-  async function renderSmithDetail(ticker) {
-    await Promise.all([loadSmith(), loadBuffett(), loadLynch(), loadDruck()]);
-    state.smithDetails = state.smithDetails || {};
-    const c = state.smithDetails[ticker] || (state.smithDetails[ticker] = await fetchJSON("terry_smith/" + encodeURIComponent(ticker) + ".json"));
-    const crumbs = `<div class="crumbs"><a href="#/">Leaderboard</a> / <a href="#/terry-smith">Terry Smith</a> / ${esc(ticker)}</div>`;
+  async function renderQualityDetail(key, ticker) {
+    const q = QMOD[key];
+    await Promise.all([loadQuality(key), loadBuffett(), loadLynch(), loadDruck()]);
+    const cache = state["qd_" + key] || (state["qd_" + key] = {});
+    const c = cache[ticker] || (cache[ticker] = await fetchJSON(q.slug + "/" + encodeURIComponent(ticker) + ".json"));
+    const crumbs = `<div class="crumbs"><a href="#/">Leaderboard</a> / <a href="#/${q.href}">${esc(q.title)}</a> / ${esc(ticker)}</div>`;
     if (!c) {
-      app.innerHTML = `${crumbs}<div class="card empty-state"><h2>${esc(ticker)} is not in today's Terry Smith results</h2>
+      app.innerHTML = `${crumbs}<div class="card empty-state"><h2>${esc(ticker)} is not in today's ${esc(q.title)} results</h2>
         <p class="muted" id="why">It may be under $300M, a bank, insurer, REIT or utility, have fewer than 6 years of data, or be missing price data.</p></div>`;
-      const ex = state.smithExcluded || (state.smithExcluded = await fetchJSON("terry_smith_excluded.json"));
+      const ek = "qx_" + key;
+      const ex = state[ek] || (state[ek] = await fetchJSON(q.slug + "_excluded.json"));
       const why = document.getElementById("why");
       if (ex && why) {
         const REASONS = {
           no_10k: "No 10-K annual data in SEC filings (often a foreign company filing 20-F reports, or a fund).",
-          excluded_type: "Excluded: banks, insurers, lenders, funds, REITs, utilities and SPACs, which Smith doesn't own.",
+          excluded_type: "Excluded: banks, insurers, lenders, funds, REITs, utilities and SPACs, where return on capital doesn't fit.",
           too_short: "Fewer than 6 years of annual data.",
           no_price: "No price data was available today.",
           below_min_cap: "Market cap is under $300M.",
@@ -1199,43 +1300,38 @@
       c.metrics.filter((m) => m.category === g).map((m) => `<tr>
         <td>${esc(m.label)}${m.note ? `<div class="note">${esc(m.note)}</div>` : ""}</td>
         <td class="num">${esc(m.display)}</td><td>${ratingPill(m.rating)}</td><td class="rule">${esc(m.rule)}</td></tr>`).join("")).join("");
-    const hist = c.history.map((h) => `<tr><td>${h.fy}</td><td class="num">${money(h.revenue)}</td><td class="num">${pct(h.gross_margin, 0)}</td>
-      <td class="num">${pct(h.operating_margin, 0)}</td><td class="num">${pct(h.roce, 0)}</td><td class="num">${money(h.free_cash_flow)}</td><td class="num">${money(h.sbc)}</td></tr>`).join("");
+    const hist = c.history.map((h) => `<tr><td>${h.fy}</td>${q.history.map(([, f]) => `<td class="num">${f(h)}</td>`).join("")}</tr>`).join("");
     const manual = c.manual_checklist.map((m) => `<li><span class="mark">?</span><div>${esc(m.question)}</div></li>`).join("");
     const edgar = c.latest_10k_url || (c.cik ? `https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&CIK=${c.cik}&type=10-K` : null);
     const buff = state.buffett && state.buffett.companies.concat(state.buffett.knocked_out || []).find((x) => x.ticker === c.ticker);
     const lyn = state.lynch && state.lynch.companies.find((x) => x.ticker === c.ticker);
     const flags = (c.flags || []).concat(c.warnings || []);
-    const peers = c.peers || {};
-    const pm = peers.operating_margin;
+    const lead = q.warnFirstNote && q.warnFirstNote(c);
+    const owns = ownedBy(c);
     app.innerHTML = `${crumbs}
       <div class="head">
         <div><h1 class="co">${logo(c.ticker, true)}<span>${esc(c.name)} <span class="muted" style="font-weight:500">${esc(c.ticker)}</span></span></h1>
           <div class="muted small">${esc(c.exchange)}${c.sector ? " · " + esc(c.sector) : ""} · ${c.years_of_data} years of SEC data · FY${c.latest_fiscal_year}${edgar ? ` · <a href="${esc(edgar)}" target="_blank" rel="noopener">${c.latest_10k_url ? "Latest 10-K (annual report)" : "10-K filings"}</a>` : ""}${buff ? ` · <a href="#/buffett/${encodeURIComponent(c.ticker)}">Buffett's view</a> ${buff.passed_knockouts ? verdictPill(buff.verdict) : '<span class="pill bad">Knocked out</span>'}` : ""}${lyn ? ` · <a href="#/lynch/${encodeURIComponent(c.ticker)}">Lynch's view</a> ${lynchPill(lyn.verdict)}` : ""}${druckOwns(c.ticker)}</div></div>
-        <div style="text-align:right">${smithPill(c.verdict, "verdict")}${c.fundsmith_owns ? " " + fundsmithPill(c.fundsmith_owns) : ""}
+        <div style="text-align:right">${qPill(key, c.verdict, "verdict")}${owns ? " " + fundPill(key, owns) : ""}
           <div class="muted small" style="margin-top:6px">${price(c.price)} · ${money(c.market_cap)} market cap · ${fmtDate(c.price_as_of)}</div></div>
       </div>
       ${summaryBox(c)}
-      ${c.outside_circle ? `<div class="warn">${esc((c.notes || [])[0] || "")}</div>` : ""}
+      ${lead ? `<div class="warn">${esc((c.notes || [])[0] || "")}</div>` : ""}
       ${flags.map((w) => `<div class="warn">⚠ ${esc(w)}</div>`).join("")}
       <div class="grid stats">
-        <div class="card stat"><div class="label">Quality score</div><div class="value">${c.quality_score.toFixed(0)} / 100</div><div class="sub">80+ is a good company by Smith's numbers</div></div>
-        <div class="card stat"><div class="label">Return on capital employed</div><div class="value">${pct(c.roce, 0)}</div><div class="sub">Median of ${c.years_of_data} years · Fundsmith's companies 32%, S&P 500 16%</div></div>
-        <div class="card stat"><div class="label">Margins</div><div class="value">${pct(c.gross_margin, 0)}</div><div class="sub">Gross · operating ${pct(c.operating_margin, 0)}${pm ? ` (industry median ${pct(pm.median, 0)})` : ""}</div></div>
-        <div class="card stat"><div class="label">Free cash flow yield</div><div class="value">${pct(c.fcf_yield, 1)}</div>
-          <div class="sub">${c.price_ok ? "A fair price by Smith's test" : "Pricey by Smith's test"} · with growth ${pct(c.implied_return, 1)} a year</div></div>
+        <div class="card stat"><div class="label">Score</div><div class="value">${c.quality_score.toFixed(0)} / 100</div><div class="sub">${esc(q.who)}'s tests, price aside</div></div>
+        ${q.detailStats(c)}
       </div>
-      <div class="card section"><h2>Smith's tests</h2>
+      <div class="card section"><h2>${esc(q.testsTitle)}</h2>
         <div class="table-wrap"><table class="metrics"><thead><tr><th>Test</th><th class="num">Value</th><th>Rating</th><th>Rule</th></tr></thead><tbody>${metricRows}</tbody></table></div>
       </div>
       <div class="card section"><h2>History</h2>
-        <div class="table-wrap"><table><thead><tr><th>FY</th><th class="num">Revenue</th><th class="num">Gross margin</th><th class="num">Op. margin</th>
-        <th class="num">ROCE</th><th class="num">Free cash flow</th><th class="num">Stock pay</th></tr></thead><tbody>${hist}</tbody></table></div>
+        <div class="table-wrap"><table><thead><tr><th>FY</th>${q.history.map(([l]) => `<th class="num">${esc(l)}</th>`).join("")}</tr></thead><tbody>${hist}</tbody></table></div>
       </div>
       <div class="grid two section">
-        <div class="card"><h2>Before you buy</h2><p class="note" style="margin-top:-6px">Questions Smith would want answered. The screen can't.</p><ul class="checks">${manual}</ul></div>
-        <div class="card"><h2>Notes</h2>${(c.notes || []).filter((n) => !n.startsWith("Outside his circle")).map((n) => `<p class="note">${esc(n)}</p>`).join("") || '<p class="muted small">No data warnings.</p>'}
-          <p class="note">ROCE = operating profit ÷ average (equity + debt − cash), goodwill included. Free cash flow yield = (operating cash flow − capital spending − stock pay) ÷ market cap; Smith counts stock pay as a cost. Industry = other US-listed companies scored here with the same SIC code, so foreign rivals are not counted. Prices: ${esc(c.price_source || "–")}. Financials: SEC EDGAR XBRL.</p></div>
+        <div class="card"><h2>Before you buy</h2><p class="note" style="margin-top:-6px">Questions ${esc(q.who)} would want answered. The screen can't.</p><ul class="checks">${manual}</ul></div>
+        <div class="card"><h2>Notes</h2>${(c.notes || []).slice(lead ? 1 : 0).map((n) => `<p class="note">${esc(n)}</p>`).join("") || '<p class="muted small">No data warnings.</p>'}
+          <p class="note">${esc(q.notes)} Prices: ${esc(c.price_source || "–")}. Financials: SEC EDGAR XBRL.</p></div>
       </div>`;
   }
 
@@ -1553,8 +1649,10 @@
     if (parts[0] === "young-buffett") return renderYoung();
     if (parts[0] === "compounders" && parts[1]) return renderCompoundersDetail(decodeURIComponent(parts[1]).toUpperCase());
     if (parts[0] === "compounders") return renderCompounders();
-    if (parts[0] === "terry-smith" && parts[1]) return renderSmithDetail(decodeURIComponent(parts[1]).toUpperCase());
-    if (parts[0] === "terry-smith") return renderSmith();
+    for (const [key, q] of Object.entries(QMOD)) {
+      if (parts[0] === q.href && parts[1]) return renderQualityDetail(key, decodeURIComponent(parts[1]).toUpperCase());
+      if (parts[0] === q.href) return renderQuality(key);
+    }
     if (parts[0] === "druckenmiller" && parts[1] === "holdings") return renderDruck(true);
     if (parts[0] === "druckenmiller" && parts[1]) return renderDruckDetail(decodeURIComponent(parts[1].split("#")[0]).toUpperCase());
     if (parts[0] === "druckenmiller") return renderDruck();

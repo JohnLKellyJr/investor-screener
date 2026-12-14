@@ -2,7 +2,7 @@
 
 A free-data screener for the US market that ranks stocks, ETFs, T-bills and gold the way legendary investors would. Each investor gets a **module**: a set of written, repeatable rules taken from their books, letters and interviews. The modules sit side by side on one leaderboard, and you can click into any module to see why each pick scored the way it did.
 
-> Status: **Buffett (classic and young), Lynch, Compounders, Terry Smith and Druckenmiller modules built** (data pipeline, scoring and web pages). Dalio and Camillo are outlined. The daily run needs one GitHub secret, `SEC_USER_AGENT` (see [pipeline/README.md](pipeline/README.md)).
+> Status: **Buffett (classic and young), Lynch, Compounders, Terry Smith, Chuck Akre, Nick Sleep and Druckenmiller modules built** (data pipeline, scoring and web pages). Dalio and Camillo are outlined. The daily run needs one GitHub secret, `SEC_USER_AGENT` (see [pipeline/README.md](pipeline/README.md)).
 
 ## What it will look like
 
@@ -19,6 +19,8 @@ A free-data screener for the US market that ranks stocks, ETFs, T-bills and gold
 | **Peter Lynch** | Growth at a reasonable price, with his 6 stock categories | US stocks | [docs/modules/lynch.md](docs/modules/lynch.md) |
 | **Compounders** (10× in 10–15 years; traits from Christopher Mayer's *100 Baggers*) | Small companies with high, lasting returns on capital, reinvested to grow sales and EPS, at a sensible P/E: the "twin engines" | US stocks $50M–$10B | [docs/modules/compounders.md](docs/modules/compounders.md) |
 | **Terry Smith** (Fundsmith) | Quality growth: "buy good companies, don't overpay, do nothing". High returns on capital, high margins, real cash, little debt, better than the rest of its industry, at a fair free cash flow yield | US stocks ≥ $300M | [docs/modules/terry_smith.md](docs/modules/terry_smith.md) |
+| **Chuck Akre** | The three-legged stool: extraordinary business, talented management, reinvestment runway | US stocks ≥ $300M | [docs/modules/chuck_akre.md](docs/modules/chuck_akre.md) |
+| **Nick Sleep** (Nomad) | "Scale economies shared": growing companies that pass cost savings to customers; doesn't need high margins | US stocks ≥ $300M | [docs/modules/nick_sleep.md](docs/modules/nick_sleep.md) |
 | **Stan Druckenmiller** (+ Soros flag) | Top-down macro: liquidity, Fed policy, momentum. Soros "reflexivity" is a boom/bust overextension flag | ETFs, T-bills, gold, bonds, dollar, sectors | [docs/modules/druckenmiller.md](docs/modules/druckenmiller.md) |
 | **Ray Dalio** | All Weather: 4 economic regimes (growth × inflation) | Stocks, Treasuries, TIPS, gold, commodities, T-bills | [docs/modules/dalio.md](docs/modules/dalio.md) |
 | **Chris Camillo** *(experimental)* | Social arbitrage: consumer trend spikes before Wall Street notices | US consumer stocks | [docs/modules/camillo.md](docs/modules/camillo.md) |

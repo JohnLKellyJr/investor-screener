@@ -20,7 +20,7 @@ from pathlib import Path
 
 import yaml
 
-from . import buffett, druckenmiller, compounders, lynch, terry_smith, young_buffett
+from . import buffett, chuck_akre, druckenmiller, compounders, lynch, nick_sleep, terry_smith, young_buffett
 from .financials import annual_table, apply_splits, latest_shares_outstanding, trailing_twelve_months
 from .http import Fetcher
 from .macro import FRED_HOSTS, Macro
@@ -35,10 +35,10 @@ log = logging.getLogger("screener")
 ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_TREASURY = 0.045
 TABLE_VERSION = 9
-MODULES = ("buffett", "lynch", "young", "compounders", "smith")
+MODULES = ("buffett", "lynch", "young", "compounders", "smith", "sleep", "akre")
 _COMMON = ("listed", "skipped_time_budget", "no_10k", "excluded_type", "no_price", "below_min_cap", "scored", "error")
 STATUSES = {"buffett": _COMMON + ("too_short_or_losses",), "lynch": _COMMON + ("too_short", "losing_money"),
-            "young": _COMMON + ("too_short",), "compounders": _COMMON + ("too_short", "too_big"), "smith": _COMMON + ("too_short",)}
+            "young": _COMMON + ("too_short",), "compounders": _COMMON + ("too_short", "too_big"), "smith": _COMMON + ("too_short",), "sleep": _COMMON + ("too_short",), "akre": _COMMON + ("too_short",)}
 
 
 def load_yaml(path: Path) -> dict:
@@ -322,21 +322,28 @@ def write_compounders_output(out_dir: Path, results: list[dict], meta: dict) -> 
 
 
 FUNDSMITH_CIK = 1569205
+AKRE_CIK = 1112520
 
 
-def fundsmith_holdings(fetcher, prices, listings, cache: Path) -> dict | None:
-    """Fundsmith LLP's latest 13F (its US-listed holdings). A bonus: never fails the run."""
+def fund_holdings(fetcher, prices, listings, cache: Path, cik: int, filer: str) -> dict | None:
+    """A fund's latest 13F (its US-listed holdings). A bonus: never fails the run."""
     try:
-        return druckenmiller.Druckenmiller(fetcher, prices).holdings(listings, cache, cik=FUNDSMITH_CIK, filer="Fundsmith LLP")
+        return druckenmiller.Druckenmiller(fetcher, prices).holdings(listings, cache, cik=cik, filer=filer)
     except Exception as exc:
-        log.warning("Fundsmith 13F failed: %s", exc)
+        log.warning("%s 13F failed: %s", filer, exc)
         return None
 
 
-def write_smith_output(out_dir: Path, results: list[dict], meta: dict, holdings: dict | None = None) -> dict:
-    """Write data/terry_smith.json (leaderboard) and data/terry_smith/<TICKER>.json (detail)."""
+def fundsmith_holdings(fetcher, prices, listings, cache: Path) -> dict | None:
+    return fund_holdings(fetcher, prices, listings, cache, FUNDSMITH_CIK, "Fundsmith LLP")
+
+
+def write_quality_output(out_dir: Path, slug: str, mod, title: str, question: str, results: list[dict], meta: dict,
+                         holdings: dict | None = None, extra_counts=None) -> dict:
+    """Write data/<slug>.json (leaderboard) and data/<slug>/<TICKER>.json (detail) for the
+    Terry Smith, Nick Sleep and Chuck Akre modules. holdings: the manager's latest 13F, if any."""
     out_dir.mkdir(parents=True, exist_ok=True)
-    detail_dir = out_dir / "terry_smith"
+    detail_dir = out_dir / slug
     detail_dir.mkdir(exist_ok=True)
     for old in detail_dir.glob("*.json"):
         old.unlink()
@@ -345,29 +352,47 @@ def write_smith_output(out_dir: Path, results: list[dict], meta: dict, holdings:
         if h.get("ticker") and not h.get("put_call"):
             owned[h["ticker"]] = {"value": h["value"], "weight": h["weight"], "change": h["change"]}
     for r in results:
-        r["fundsmith_owns"] = owned.get(r["ticker"])
+        r["fund_owns"] = owned.get(r["ticker"])
         (detail_dir / f"{r['ticker']}.json").write_text(json.dumps(_round(r), separators=(",", ":")))
-    rows = sorted((terry_smith.summary_row(r) for r in results), key=terry_smith.sort_key)
+    rows = sorted((mod.summary_row(r) for r in results), key=mod.sort_key)
     for row in rows:
-        row["fundsmith_owns"] = row["ticker"] in owned
-    verdicts = {v: 0 for v in terry_smith.VERDICTS}
+        row["fund_owns"] = row["ticker"] in owned
+    verdicts = {v: 0 for v in mod.VERDICTS}
     for r in rows:
         verdicts[r["verdict"]] = verdicts.get(r["verdict"], 0) + 1
     payload = {
-        "module": "terry_smith",
-        "title": "Terry Smith",
-        "question": "Is this a good company (high returns, high margins, real cash, little debt, still growing, better than its rivals), and is the price fair?",
+        "module": slug, "title": title, "question": question,
         **meta,
-        "counts": {**meta.get("counts", {}), "verdicts": verdicts, "fundsmith_owned": sum(1 for r in rows if r["fundsmith_owns"])},
-        "verdict_order": list(terry_smith.VERDICTS),
+        "counts": {**meta.get("counts", {}), "verdicts": verdicts, "fund_owned": sum(1 for r in rows if r["fund_owns"]),
+                   **(extra_counts(rows) if extra_counts else {})},
+        "verdict_order": list(mod.VERDICTS),
         "top10": featured(rows, lambda r: r["verdict_rank"] <= 2),
         "sectors": SECTORS,
         "companies": rows,
         "holdings": holdings,
         "owned": owned,
     }
-    (out_dir / "terry_smith.json").write_text(json.dumps(_round(payload), separators=(",", ":")))
+    (out_dir / f"{slug}.json").write_text(json.dumps(_round(payload), separators=(",", ":")))
     return payload
+
+
+def write_smith_output(out_dir: Path, results: list[dict], meta: dict, holdings: dict | None = None) -> dict:
+    return write_quality_output(out_dir, "terry_smith", terry_smith, "Terry Smith",
+                                "Is this a good company (high returns, high margins, real cash, little debt, still growing, "
+                                "better than its rivals), and is the price fair?", results, meta, holdings)
+
+
+def write_sleep_output(out_dir: Path, results: list[dict], meta: dict) -> dict:
+    return write_quality_output(out_dir, "nick_sleep", nick_sleep, "Nick Sleep",
+                                "Is this company growing its scale and sharing the savings with customers, so they keep coming back?",
+                                results, meta)
+
+
+def write_akre_output(out_dir: Path, results: list[dict], meta: dict, holdings: dict | None = None) -> dict:
+    return write_quality_output(out_dir, "chuck_akre", chuck_akre, "Chuck Akre",
+                                "Does it stand on all three legs: an extraordinary business, talented management, "
+                                "and room to reinvest at high returns?", results, meta, holdings,
+                                lambda rows: {"three_legs": sum(1 for r in rows if len(r.get("legs_up") or []) == 3)})
 
 
 def write_druckenmiller_output(out_dir: Path, built: dict, meta: dict) -> dict:
@@ -534,7 +559,8 @@ def main(argv=None) -> int:
         if compounders.eligibility([None] * compounders.MIN_YEARS, prof.kind, prof.sic):
             status["compounders"] = ("excluded_type", prof.kind)
         if terry_smith.eligibility([None] * terry_smith.MIN_YEARS, prof.kind, prof.sic):
-            status["smith"] = ("excluded_type", prof.kind)
+            for m in ("smith", "sleep", "akre"):   # same universe for all three quality modules
+                status[m] = ("excluded_type", prof.kind)
         if len(status) == len(MODULES):
             return status
         # SEC's "recent filings" list can miss the last 10-K for busy filers (lots of Form 4s),
@@ -563,10 +589,10 @@ def main(argv=None) -> int:
             reason = compounders.eligibility(rows, prof.kind, prof.sic)
             if reason:
                 status["compounders"] = (reason, None)
-        if "smith" not in status:
-            reason = terry_smith.eligibility(rows, prof.kind, prof.sic)
-            if reason:
-                status["smith"] = (reason, None)
+        reason = terry_smith.eligibility(rows, prof.kind, prof.sic)
+        for m in ("smith", "sleep", "akre"):
+            if m not in status and reason:
+                status[m] = (reason, None)
         if len(status) == len(MODULES):
             return status
         ph = prices.history(listing.ticker)
@@ -578,7 +604,7 @@ def main(argv=None) -> int:
         if not mcap or mcap < min(min_cap, young_min_cap):
             return {m: status.get(m, ("below_min_cap", None)) for m in MODULES}
         if mcap < min_cap:  # small companies: only the Young Buffett module looks at them
-            for m in ("buffett", "lynch", "smith"):
+            for m in ("buffett", "lynch", "smith", "sleep", "akre"):
                 status.setdefault(m, ("below_min_cap", None))
         if mcap < young_min_cap:
             status.setdefault("young", ("below_min_cap", None))
@@ -649,6 +675,27 @@ def main(argv=None) -> int:
                 res["warnings"].append(changed)
             res.update(common)
             status["smith"] = ("scored", res)
+        if "sleep" not in status:
+            res = nick_sleep.evaluate(nick_sleep.Inputs(
+                ticker=listing.ticker, name=name, kind=prof.kind, rows=rows, price=ph.price, price_as_of=ph.as_of,
+                market_cap=mcap, ttm=ttm, sic=prof.sic, exchange=listing.exchange, sector=prof.sic_description,
+                restatements=prof.restatement_8k,
+            ))
+            if changed:
+                res["warnings"].append(changed)
+            res.update(common)
+            status["sleep"] = ("scored", res)
+        if "akre" not in status:
+            res = chuck_akre.evaluate(chuck_akre.Inputs(
+                ticker=listing.ticker, name=name, kind=prof.kind, rows=rows, price=ph.price, price_as_of=ph.as_of,
+                market_cap=mcap, shares_now=shares_now, ttm=ttm, sic=prof.sic, exchange=listing.exchange,
+                sector=prof.sic_description, restatements=prof.restatement_8k,
+                insiders=insider_data.get(listing.cik), insider_data=bool(insider_data),
+            ))
+            if changed:
+                res["warnings"].append(changed)
+            res.update(common)
+            status["akre"] = ("scored", res)
         return status
 
     counts = {m: dict.fromkeys(STATUSES[m], 0) for m in MODULES}
@@ -683,6 +730,7 @@ def main(argv=None) -> int:
                 log.info("%d/%d done, scored: Buffett %d, Lynch %d, Young Buffett %d, Compounders %d, Smith %d", done, len(listings),
                          len(results["buffett"]), len(results["lynch"]), len(results["young"]), len(results["compounders"]),
                          len(results["smith"]))
+                log.info("Scored: Sleep %d, Akre %d", len(results["sleep"]), len(results["akre"]))
                 log.info("HTTP: %s", fetcher.stats)
 
     base_meta = {
@@ -757,6 +805,29 @@ def main(argv=None) -> int:
         {"companies": sorted(dropped["smith"], key=lambda d: d["ticker"])}, separators=(",", ":")))
     log.info("Terry Smith: %d companies, %d good companies at a fair price", len(smith_payload["companies"]),
              smith_payload["counts"]["verdicts"].get("Good company, fair price", 0))
+    quality_meta = {
+        **base_meta,
+        "universe": {"description": "US-listed stocks (NYSE, Nasdaq) with market cap ≥ $300M, excluding banks, insurers, "
+                                    "REITs and utilities", "min_market_cap_usd": min_cap},
+        "partial": skipped > 0,
+    }
+    sleep_payload = write_sleep_output(out_dir, results["sleep"], {
+        **quality_meta, "counts": {**counts["sleep"], "excluded_by_type": excluded_by_type["sleep"]},
+        "sources": ["SEC EDGAR XBRL company facts and submissions", "Yahoo Finance / Stooq end-of-day prices"],
+    })
+    (out_dir / "nick_sleep_excluded.json").write_text(json.dumps(
+        {"companies": sorted(dropped["sleep"], key=lambda d: d["ticker"])}, separators=(",", ":")))
+    akre_payload = write_akre_output(out_dir, results["akre"], {
+        **quality_meta, "counts": {**counts["akre"], "excluded_by_type": excluded_by_type["akre"]},
+        "insider_data": bool(insider_data),
+        "sources": ["SEC EDGAR XBRL company facts and submissions", "SEC insider transactions data sets (Forms 3, 4, 5)",
+                    "SEC EDGAR 13F (Akre Capital Management)", "Yahoo Finance / Stooq end-of-day prices"],
+    }, fund_holdings(fetcher, prices, sec_listings, cache, AKRE_CIK, "Akre Capital Management LLC"))
+    (out_dir / "chuck_akre_excluded.json").write_text(json.dumps(
+        {"companies": sorted(dropped["akre"], key=lambda d: d["ticker"])}, separators=(",", ":")))
+    log.info("Nick Sleep: %d companies, %d buys. Chuck Akre: %d companies, %d buys",
+             len(sleep_payload["companies"]), sleep_payload["counts"]["verdicts"].get("Scale economies shared", 0),
+             len(akre_payload["companies"]), akre_payload["counts"]["verdicts"].get("Three legs, fair price", 0))
     log.info("HTTP: %s", fetcher.stats)
     if skipped:
         log.warning("Time budget reached: %d companies skipped this run", skipped)

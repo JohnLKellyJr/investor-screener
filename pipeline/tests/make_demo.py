@@ -14,11 +14,12 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from screener import buffett, druckenmiller as dm, compounders, lynch, terry_smith, young_buffett  # noqa: E402
+from screener import buffett, chuck_akre, druckenmiller as dm, compounders, lynch, nick_sleep, terry_smith, young_buffett  # noqa: E402
 from screener.financials import annual_table  # noqa: E402
 from screener.prices import PriceHistory  # noqa: E402
 from screener import summary  # noqa: E402
 from screener.run import write_druckenmiller_output, write_compounders_output, write_lynch_output, write_output, write_smith_output, write_young_output  # noqa: E402
+from screener.run import write_akre_output, write_sleep_output  # noqa: E402
 from screener.sectors import SECTORS  # noqa: E402
 from synth import company, facts_from  # noqa: E402
 
@@ -31,6 +32,7 @@ NAMES = ["Alder Brands", "Beacon Payments", "Cedar Rail", "Delta Tools", "Ember 
 def main(out: str) -> None:
     rnd = random.Random(7)
     results, lynch_results, young_results, compounders_results, smith_results = [], [], [], [], []
+    sleep_results, akre_results = [], []
     for i, name in enumerate(NAMES):
         kw = dict(growth=rnd.uniform(0.0, 0.14), gross_margin=rnd.uniform(0.2, 0.7), op_margin=rnd.uniform(0.05, 0.35),
                   debt=rnd.uniform(0.5e9, 12e9), interest=rnd.uniform(20e6, 400e6), share_drift=rnd.uniform(-0.03, 0.02),
@@ -91,8 +93,20 @@ def main(out: str) -> None:
             sres["sector_group"] = group
             sres.update({"sic": [7372, 3841, 2844, 7374][i % 4] if sic == 7372 else sic})
             smith_results.append(sres)
+            common = dict(ticker=f"DEM{chr(65 + i)}", name=f"{name} (fictional)", kind=kind, rows=rows, price=ph.price,
+                          price_as_of=ph.as_of, sic=sres["sic"], exchange="NYSE", sector="Demo sector")
+            slres = nick_sleep.evaluate(nick_sleep.Inputs(market_cap=(last["gross_profit"] or 1) * rnd.uniform(2, 12), **common))
+            slres["sector_group"] = group
+            sleep_results.append(slres)
+            akres = chuck_akre.evaluate(chuck_akre.Inputs(
+                market_cap=fcf / rnd.uniform(0.02, 0.07) if fcf > 0 else ph.price * last["shares_diluted"],
+                shares_now=last["shares_diluted"], insider_data=True,
+                insiders={"insider_shares": last["shares_diluted"] * rnd.uniform(0, 0.08)}, **common))
+            akres["sector_group"] = group
+            akre_results.append(akres)
     terry_smith.apply_peers(smith_results)
-    summary.attach({"buffett": results, "lynch": lynch_results, "young": young_results, "smith": smith_results})
+    summary.attach({"buffett": results, "lynch": lynch_results, "young": young_results, "smith": smith_results,
+                    "sleep": sleep_results, "akre": akre_results})
     write_output(Path(out), results, {
         "demo": True, "generated_at": "2025-12-01T12:00:00+00:00",
         "universe": {"description": "Demo: 20 fictional companies", "min_market_cap_usd": 3e8},
@@ -125,6 +139,15 @@ def main(out: str) -> None:
     }, {"filer": "Fundsmith LLP (demo)", "cik": 1569205, "period": "2025-09-30", "filed": "2025-11-14", "previous_period": "2025-06-30",
         "url": "https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&CIK=1569205&type=13F-HR",
         "total_value": sum(r["value"] for r in fs_rows), "positions": fs_pos, "sold": fs_sold})
+    qmeta = {"demo": True, "generated_at": "2025-12-01T12:00:00+00:00",
+             "universe": {"description": "Demo: fictional companies", "min_market_cap_usd": 3e8}, "counts": {"listed": 20}}
+    write_sleep_output(Path(out), sleep_results, qmeta)
+    ak_rows = [dict(r, issuer=r["issuer"], cusip="AK" + r["cusip"]) for r in fs_rows[:3]]
+    ak_pos, ak_sold = dm.compare_holdings(ak_rows, ak_rows)
+    write_akre_output(Path(out), akre_results, qmeta, {
+        "filer": "Akre Capital Management (demo)", "cik": 1112520, "period": "2025-09-30", "filed": "2025-11-14",
+        "previous_period": "2025-06-30", "url": "https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&CIK=1112520&type=13F-HR",
+        "total_value": sum(r["value"] for r in ak_rows), "positions": ak_pos, "sold": ak_sold})
     write_lynch_output(Path(out), lynch_results, {
         "demo": True, "generated_at": "2025-12-01T12:00:00+00:00",
         "universe": {"description": "Demo: 20 fictional companies", "min_market_cap_usd": 3e8},
