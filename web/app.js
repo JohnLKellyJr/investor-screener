@@ -405,12 +405,12 @@
 
   // ------------------------------------------------------------------ company detail
   // Plain-English summary for stocks at least one investor rates good or close to good (built by the pipeline).
-  const SUMMARY_LINK = { buffett: "#/buffett/", lynch: "#/lynch/", young: "#/young-buffett/" };
+  const SUMMARY_LINK = { buffett: "#/buffett/", lynch: "#/lynch/", young: "#/young-buffett/", compounders: "#/compounders/" };
   function summaryBox(c) {
     const s = c.summary;
     if (!s) return "";
     const pill = (v) => v.verdict === "Knocked out" ? '<span class="pill bad">Knocked out</span>'
-      : v.module === "buffett" ? verdictPill(v.verdict) : v.module === "lynch" ? lynchPill(v.verdict) : youngPill(v.verdict);
+      : v.module === "buffett" ? verdictPill(v.verdict) : v.module === "lynch" ? lynchPill(v.verdict) : v.module === "compounders" ? compoundersPill(v.verdict) : youngPill(v.verdict);
     const views = s.views.map((v) => `<a class="sum-view" href="${SUMMARY_LINK[v.module]}${encodeURIComponent(c.ticker)}">${avatar(v.module)}<span>${esc(v.name)}</span>${pill(v)}</a>`).join("");
     const list = (xs, cls, mark) => `<ul class="sum-list ${cls}">${xs.map((x) => `<li><span class="mark">${mark}</span>${esc(x)}</li>`).join("")}</ul>`;
     return `<section class="card summary-box" aria-label="Summary">
@@ -1019,6 +1019,7 @@
         <div style="text-align:right">${compoundersPill(c.verdict, "verdict")}${c.twin_engines ? ' <span class="pill good verdict" title="ROIC 15%+, sales growth 12%+ and EPS growth 10%+ a year">Both engines</span>' : ""}
           <div class="muted small" style="margin-top:6px">${price(c.price)} · ${money(c.market_cap)} market cap · ${fmtDate(c.price_as_of)}</div></div>
       </div>
+      ${summaryBox(c)}
       ${(c.notes || []).filter((n) => c.off_list && n.startsWith(c.off_list)).map((n) => `<div class="warn">${esc(n)}</div>`).join("")}
       ${flags.map((w) => `<div class="warn">⚠ ${esc(w)}</div>`).join("")}
       <div class="grid stats">
