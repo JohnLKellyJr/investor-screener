@@ -660,16 +660,19 @@ class Druckenmiller:
                 return list(ph.monthly)
         return []
 
-    def holdings(self, listings=None, cache_dir=None) -> dict | None:
+    def holdings(self, listings=None, cache_dir=None, cik: int = DUQUESNE_CIK,
+                 filer: str = "Duquesne Family Office LLC") -> dict | None:
+        """A manager's latest 13F positions (and what changed since the one before). Used for
+        Duquesne here and for Fundsmith by the Terry Smith module."""
         from .sec import SUBMISSIONS_URL
-        subs = self.f.get_json(SUBMISSIONS_URL.format(cik=DUQUESNE_CIK), ttl=12 * 3600)
+        subs = self.f.get_json(SUBMISSIONS_URL.format(cik=cik), ttl=12 * 3600)
         filings = latest_13f_filings(subs, 2)
         if not filings:
-            log.warning("Druckenmiller: no 13F filings found for Duquesne")
+            log.warning("No 13F filings found for %s", filer)
             return None
         tables = []
         for fl in filings:
-            tables.append(self._info_table(fl))
+            tables.append(self._info_table(fl, cik))
         if not tables[0]:
             return None
         rows, sold = compare_holdings(tables[0], tables[1] if len(tables) > 1 and tables[1] else None)
@@ -677,14 +680,14 @@ class Druckenmiller:
         match_by_name(rows + sold, listings)
         fl = filings[0]
         acc = fl.accession.replace("-", "")
-        return {"filer": "Duquesne Family Office LLC", "cik": DUQUESNE_CIK, "period": fl.period, "filed": fl.filed,
+        return {"filer": filer, "cik": cik, "period": fl.period, "filed": fl.filed,
                 "previous_period": filings[1].period if len(filings) > 1 else None,
-                "url": f"https://www.sec.gov/Archives/edgar/data/{DUQUESNE_CIK}/{acc}/{fl.accession}-index.html",
+                "url": f"https://www.sec.gov/Archives/edgar/data/{cik}/{acc}/{fl.accession}-index.html",
                 "total_value": sum(r["value"] for r in rows if not r["put_call"]), "positions": rows, "sold": sold}
 
-    def _info_table(self, fl: Filing) -> list[dict]:
+    def _info_table(self, fl: Filing, cik: int = DUQUESNE_CIK) -> list[dict]:
         acc = fl.accession.replace("-", "")
-        base = f"https://www.sec.gov/Archives/edgar/data/{DUQUESNE_CIK}/{acc}/"
+        base = f"https://www.sec.gov/Archives/edgar/data/{cik}/{acc}/"
         idx = self.f.get_json(base + "index.json", ttl=30 * 24 * 3600)
         names = [i.get("name", "") for i in ((idx or {}).get("directory", {}).get("item", []))]
         xmls = [n for n in names if n.lower().endswith(".xml") and n.lower() != "primary_doc.xml"]
@@ -693,7 +696,7 @@ class Druckenmiller:
             rows = parse_13f_xml(text or "")
             if rows:
                 return rows
-        log.warning("Druckenmiller: no information table in %s", fl.accession)
+        log.warning("No 13F information table in %s", fl.accession)
         return []
 
     def _map_tickers(self, rows: list[dict], cache_dir=None) -> None:
