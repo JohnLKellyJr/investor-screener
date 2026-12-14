@@ -20,7 +20,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from .buffett import DEFAULT_TAX, IDEAL, NA, OK, POINTS, POOR, _clean, band, cagr, median, metric, money, pct, roic_by_year, smoothed_cagr
-from .terry_smith import eligibility as _smith_eligibility, fcf_after_stock_pay, margin, score
+from .terry_smith import BUY_MIN_YEARS, eligibility as _smith_eligibility, fcf_after_stock_pay, margin, score, short_record_note
 
 MIN_YEARS = 6
 LEG_BUSINESS = "Extraordinary business"
@@ -256,6 +256,13 @@ def finish(res: dict) -> None:
         verdict = "Two legs standing"
     else:
         verdict = "Not an Akre business"
+    short = res.get("years_of_data", 99) < BUY_MIN_YEARS
+    if short and VERDICTS[verdict] <= 2:
+        verdict = "Two legs standing"
+    res["short_record"] = short
+    res["warnings"] = [w for w in res["warnings"] if not w.startswith("Short record")]
+    if short:
+        res["warnings"].append(short_record_note(res["years_of_data"]))
     res.update(quality_score=round(q, 1), price_ok=price_ok, verdict=verdict, verdict_rank=VERDICTS[verdict],
                legs={k: (None if v is None else round(v, 3)) for k, v in standing.items()}, legs_up=up)
     res["missing_leg"] = next((leg for leg in CATEGORY_WEIGHTS if leg not in up), None) if len(up) == 2 else None
@@ -268,7 +275,7 @@ def sort_key(row: dict):
 def summary_row(res: dict) -> dict:
     keys = ("ticker", "name", "exchange", "sector", "kind", "price", "market_cap", "quality_score", "verdict", "verdict_rank",
             "roic", "fcf_margin", "incremental_roic", "share_change", "reinvestment_rate", "eps_growth", "fcf_yield",
-            "insider_pct", "price_ok", "legs_up", "missing_leg")
+            "insider_pct", "price_ok", "legs_up", "missing_leg", "short_record")
     row = {k: res.get(k) for k in keys}
     row["sector_group"] = res.get("sector_group", "Other")
     row["flag_count"] = len(res.get("flags") or [])

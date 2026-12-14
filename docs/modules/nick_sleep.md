@@ -26,6 +26,14 @@ So this screen does **not** ask for high margins. Same universe as Terry Smith: 
 
 **Red flags:** sales slipping (last 12 months > 5% below the annual report), burning cash (negative operating cash flow), returns falling (last 2 years < 60% of the 5-year median), heavy dilution (> 5% a year), integrity flag (8-K non-reliance).
 
+## Outside the model (added 2026-12-14)
+
+Whatever the score, these are "Not a scale-economies business":
+- **Drugmakers** (SIC 2834–2836): patent-protected prices are the opposite of sharing savings through low prices.
+- **Premium pricing:** gross margin above 50% (Costco is about 13%, Amazon under 50%).
+
+A buy also needs **8+ years** of SEC data; shorter records are capped at "Early scale story".
+
 ## Verdicts
 
 1. **Scale economies shared** ("Sleep buy"): score ≥ 75, fair price, no red flags.

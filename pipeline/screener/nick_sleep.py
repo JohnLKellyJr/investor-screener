@@ -23,11 +23,13 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from .buffett import IDEAL, NA, OK, POOR, _clean, band, cagr, median, metric, money, pct, roic_by_year
-from .terry_smith import eligibility as _smith_eligibility, margin, score
+from .terry_smith import BUY_MIN_YEARS, eligibility as _smith_eligibility, margin, score, short_record_note
 
 MIN_YEARS = 6
 STRONG = 75
 EARLY = 60
+MAX_GROSS_MARGIN = 0.50       # above this it is a premium-price business, not a low-price one
+DRUG_SIC = (2834, 2835, 2836)  # drugmakers: patent-protected prices, the opposite of the model
 
 CATEGORY_WEIGHTS = {"Growing scale": 30, "Sharing the savings": 25, "Return on capital": 20, "Reinvesting": 15,
                     "Owner-like": 10}
@@ -219,20 +221,42 @@ def evaluate(inp: Inputs) -> dict:
     return res
 
 
+def outside_model(res: dict) -> str | None:
+    """Why the company can't be a scale-economies-shared business whatever its numbers, or None."""
+    if res.get("sic") in DRUG_SIC:
+        return "Drugmaker: patent-protected prices are the opposite of sharing savings through low prices."
+    gm = res.get("gross_margin")
+    if gm is not None and gm > MAX_GROSS_MARGIN:
+        return (f"Premium pricing: gross margin is {pct(gm, 0)}, above {MAX_GROSS_MARGIN:.0%}. Sleep's model is low prices "
+                "and high volume (Costco about 13%, Amazon under 50%).")
+    return None
+
+
 def finish(res: dict) -> None:
     M = res["metrics"]
     q = score(M, CATEGORY_WEIGHTS)
     price_ok = all(m["rating"] in (IDEAL, OK) for m in M if m["category"] == PRICE_CATEGORY)
     flags = res["flags"]
-    if q >= STRONG and not flags and price_ok:
+    outside = outside_model(res)
+    short = res.get("years_of_data", 99) < BUY_MIN_YEARS
+    res["warnings"] = [w for w in res["warnings"] if not w.startswith("Short record")]
+    res["notes"] = [n for n in res["notes"] if not n.startswith(("Drugmaker", "Premium pricing"))]
+    if outside:
+        res["notes"].insert(0, outside)
+    if short:
+        res["warnings"].append(short_record_note(res["years_of_data"]))
+    if outside:
+        verdict = "Not a scale-economies business"
+    elif q >= STRONG and not flags and price_ok and not short:
         verdict = "Scale economies shared"
-    elif q >= STRONG and len(flags) <= 1:
+    elif q >= STRONG and len(flags) <= 1 and not short:
         verdict = "Scale story, pricey"
-    elif q >= EARLY and len(flags) <= 1 and price_ok:
+    elif q >= EARLY and len(flags) <= 1 and (price_ok or short):
         verdict = "Early scale story"
     else:
         verdict = "Not a scale-economies business"
-    res.update(quality_score=round(q, 1), price_ok=price_ok, verdict=verdict, verdict_rank=VERDICTS[verdict])
+    res.update(quality_score=round(q, 1), price_ok=price_ok, verdict=verdict, verdict_rank=VERDICTS[verdict],
+               short_record=short, outside_model=outside.split(":")[0] if outside else None)
 
 
 def sort_key(row: dict):
@@ -242,7 +266,8 @@ def sort_key(row: dict):
 
 def summary_row(res: dict) -> dict:
     keys = ("ticker", "name", "exchange", "sector", "kind", "price", "market_cap", "quality_score", "verdict", "verdict_rank",
-            "revenue_growth", "margin_change", "capital_turnover", "roic", "price_to_gross_profit", "gross_margin", "price_ok")
+            "revenue_growth", "margin_change", "capital_turnover", "roic", "price_to_gross_profit", "gross_margin", "price_ok",
+            "short_record", "outside_model")
     row = {k: res.get(k) for k in keys}
     row["sector_group"] = res.get("sector_group", "Other")
     row["flag_count"] = len(res.get("flags") or [])

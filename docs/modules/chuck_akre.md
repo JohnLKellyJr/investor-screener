@@ -29,6 +29,9 @@ A leg **stands** when it earns at least 70% of its points (business) or 60% (man
 
 ## Verdicts
 
+All three legs need **8+ years** of SEC data to count as a buy; three-legged companies with shorter records are capped at "Two legs standing" with a "Short record" warning (added 2026-12-14).
+
+
 1. **Three legs, fair price** ("Akre buy"): all three legs, fair price, no red flags.
 2. **Three legs, pricey:** all three legs, at most one red flag.
 3. **Two legs standing:** the business leg plus one other, at most one red flag. The page names the missing leg.
