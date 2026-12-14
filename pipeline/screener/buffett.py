@@ -696,7 +696,7 @@ def buffettology_value_per_share(eps, g, pe):
     return eps * (1 + g) ** 10 * pe / (1 + BUFFETTOLOGY_RETURN) ** 10
 
 
-def median_pe(rows, ph):
+def median_pe(rows, ph, min_points: int = 3):
     if ph is None:
         return None
     pes = []
@@ -705,7 +705,7 @@ def median_pe(rows, ph):
         px = ph.close_on_or_before(r["fy_end"])
         if eps and eps > 0 and px:
             pes.append(px / eps)
-    return median(pes) if len(pes) >= 3 else None
+    return median(pes) if len(pes) >= min_points else None
 
 
 def price_rating(mos, oey, t):
@@ -799,6 +799,12 @@ def valuation(inp, rows, ten, market_cap):
     g3 = min(max(min(g3_candidates), 0.0), MAX_GROWTH) if g3_candidates else 0.0
     pe = median_pe(rows, inp.price_history)
     pe_note = ""
+    if pe is None:
+        # Backup prices (Massive's free plan) cover only 2 years: use the P/E at those 2 year-ends
+        # rather than a flat 15x, which undervalued every growth company priced from the backup.
+        pe = median_pe(rows, inp.price_history, min_points=2)
+        if pe is not None:
+            pe_note = " (median P/E of the last 2 years; older prices unavailable)"
     if pe is None:
         pe, pe_note = 15.0, " (no price history, so a 15× P/E is assumed)"
     pe = min(pe, MAX_PE)
