@@ -12,6 +12,8 @@
     { key: "lynch", name: "Peter Lynch", style: "Growth at a reasonable price", live: true, photoFile: "img/investors/lynch.jpg", color: "#ffb547" },
     { key: "compounders", name: "Compounders", style: "Small companies that could 10× in 10–15 years", live: true,
       photoFile: "img/investors/compounders.jpg", initials: "10×", color: "#7bd44a", href: "compounders" },
+    { key: "smith", name: "Terry Smith", style: "Good companies, fair price, do nothing", live: true, initials: "TS",
+      color: "#4f5bd5", href: "terry-smith" },
     { key: "druckenmiller", name: "Stan Druckenmiller", style: "Liquidity and macro trends (+ Soros flag)", live: true, photoFile: "img/investors/druckenmiller.jpg", color: "#ff7a59" },
     { key: "dalio", name: "Ray Dalio", style: "All Weather regimes", color: "#8b7cf6" },
     { key: "camillo", name: "Chris Camillo", style: "Social arbitrage (experimental)", color: "#ff5fa2" },
@@ -180,8 +182,8 @@
   }
 
   async function renderLeaderboard() {
-    const [d, ly, yb, dr, hb] = await Promise.all([loadBuffett(), loadLynch(), loadYoung(), loadDruck(), loadCompounders()]);
-    const agree = consensus(d, ly, dr, yb, hb);
+    const [d, ly, yb, dr, hb, sm] = await Promise.all([loadBuffett(), loadLynch(), loadYoung(), loadDruck(), loadCompounders(), loadSmith()]);
+    const agree = consensus(d, ly, dr, yb, hb, sm);
     if (!d && !ly && !dr) return emptyState();
     const cols = MODULES.map((m) => {
       const head = `<header class="inv" style="--inv:${m.color}">${avatar(m.key)}<div><a href="#/${m.href || m.key}">${esc(m.name)}</a><div class="style">${esc(m.style)}</div></div></header>`;
@@ -210,6 +212,13 @@
         return `<section class="card col">${head}
           <ol>${items || `<li class="empty muted small" style="padding:16px">No small compounders at a sensible price today.</li>`}</ol></section>`;
       }
+      if (m.key === "smith" && sm) {
+        const top = featured(sm.companies.filter((c) => c.verdict_rank <= 2 && visible(c)));
+        const items = top.map((c, i) => `<li><a href="#/terry-smith/${encodeURIComponent(c.ticker)}"><span class="rank">${i + 1}</span>
+            ${logo(c.ticker)}<span><span class="tk">${esc(c.ticker)}</span> ${smithPill(c.verdict, "", true)}<span class="nm">ROCE ${pct(c.roce, 0)} · FCF yield ${pct(c.fcf_yield, 1)}</span></span></a></li>`).join("");
+        return `<section class="card col">${head}
+          <ol>${items || `<li class="empty muted small" style="padding:16px">No Fundsmith-grade companies today.</li>`}</ol></section>`;
+      }
       if (m.key === "lynch" && ly) {
         const top = featured(ly.companies.filter((c) => c.verdict_rank <= 2 && !c.too_cheap && visible(c)));
         const items = top.map((c, i) => `<li><a href="#/lynch/${encodeURIComponent(c.ticker)}"><span class="rank">${i + 1}</span>
@@ -235,13 +244,13 @@
         <div class="lb-main">${d ? marketCards(d) : ""}<div class="grid board">${cols}</div></div>
         ${agree}
       </div>
-      <p class="note">Buffett column: Wonderful companies (quality score 80+) that passed every knockout, best price first. Young Buffett column: net-nets, Graham bargains, then cheap stocks with one trap flag (shown), from US stocks over $50M. Compounders column: small companies ($50M–$10B) with high returns on capital, fast sales and earnings growth and a P/E of 35 or less, candidates first; housing, fashion and cyclical industries are left out. Lynch column: strong stories (score 80+) that are undervalued or fairly priced, best story first; P/Es under 6 are left out until you check why they are so cheap. Druckenmiller column: markets (ETFs, gold, T-bills, bitcoin) with a macro tailwind and a rising price, then those with a rising price alone. Each stock column shows at most 3 companies from one sector, so cheap banks and insurers can't fill a list; the full tables keep them all.${state.hidden.size ? ` Hiding ${state.hidden.size} sector(s); change this on a module page.` : ""}</p>
+      <p class="note">Buffett column: Wonderful companies (quality score 80+) that passed every knockout, best price first. Young Buffett column: net-nets, Graham bargains, then cheap stocks with one trap flag (shown), from US stocks over $50M. Compounders column: small companies ($50M–$10B) with high returns on capital, fast sales and earnings growth and a P/E of 35 or less, candidates first; housing, fashion and cyclical industries are left out. Terry Smith column: good companies (quality score 80+: high returns on capital, high margins, real cash, little debt, growth, better than their industry) at a fair free cash flow yield first, then the pricey ones. Lynch column: strong stories (score 80+) that are undervalued or fairly priced, best story first; P/Es under 6 are left out until you check why they are so cheap. Druckenmiller column: markets (ETFs, gold, T-bills, bitcoin) with a macro tailwind and a rising price, then those with a rising price alone. Each stock column shows at most 3 companies from one sector, so cheap banks and insurers can't fill a list; the full tables keep them all.${state.hidden.size ? ` Hiding ${state.hidden.size} sector(s); change this on a module page.` : ""}</p>
 `;
   }
 
   // Where the investors agree: stocks that one investor rates a buy and at least one other rates
   // a buy or highly. Each investor's own verdict is shown; nothing is blended into one score.
-  function consensus(d, ly, dr, yb, hb) {
+  function consensus(d, ly, dr, yb, hb, sm) {
     if (!d || !ly) return "";
     const views = {};
     const add = (t, row, key, level, href, pill) => {
@@ -262,6 +271,10 @@
     ((hb && hb.companies) || []).forEach((c) => {
       const level = c.verdict_rank <= 2 ? 2 : c.verdict_rank === 3 ? 1 : 0;
       if (level) add(c.ticker, c, "compounders", level, "#/compounders/" + encodeURIComponent(c.ticker), compoundersPill(c.verdict, "", true));
+    });
+    ((sm && sm.companies) || []).forEach((c) => {
+      const level = c.verdict_rank === 1 ? 2 : c.verdict_rank <= 3 ? 1 : 0;
+      if (level) add(c.ticker, c, "smith", level, "#/terry-smith/" + encodeURIComponent(c.ticker), smithPill(c.verdict, "", true));
     });
     // Druckenmiller rates markets, not stocks; his actual 13F holdings count as a supporting view.
     Object.entries((dr && dr.owned) || {}).forEach(([t, o]) => {
@@ -288,7 +301,7 @@
         <header><span class="agree-badge">★ Consensus</span><h2>Where the investors agree</h2>
           <p>Top ${top.length} stocks that one investor rates a buy and another rates a buy or highly.</p></header>
         <ol>${rows}</ol>
-        <p class="agree-foot">Each investor's own verdict is shown; nothing is averaged. "Highly" means Buffett's Watchlist, Lynch's Watchlist or "Cheap, check the story", Young Buffett's "Cheap, check the traps", Compounders' "Great engine, wait for price", or Druckenmiller owning it (latest 13F). The number is how many investors rate it well. At most 2 of the 5 come from one sector.</p>
+        <p class="agree-foot">Each investor's own verdict is shown; nothing is averaged. "Highly" means Buffett's Watchlist, Lynch's Watchlist or "Cheap, check the story", Young Buffett's "Cheap, check the traps", Compounders' "Great engine, wait for price", Terry Smith's "Pricey" or "Nearly", or Druckenmiller owning it (latest 13F). The number is how many investors rate it well. At most 2 of the 5 come from one sector.</p>
       </aside>`;
   }
 
@@ -405,12 +418,12 @@
 
   // ------------------------------------------------------------------ company detail
   // Plain-English summary for stocks at least one investor rates good or close to good (built by the pipeline).
-  const SUMMARY_LINK = { buffett: "#/buffett/", lynch: "#/lynch/", young: "#/young-buffett/", compounders: "#/compounders/" };
+  const SUMMARY_LINK = { buffett: "#/buffett/", lynch: "#/lynch/", young: "#/young-buffett/", compounders: "#/compounders/", smith: "#/terry-smith/" };
   function summaryBox(c) {
     const s = c.summary;
     if (!s) return "";
     const pill = (v) => v.verdict === "Knocked out" ? '<span class="pill bad">Knocked out</span>'
-      : v.module === "buffett" ? verdictPill(v.verdict) : v.module === "lynch" ? lynchPill(v.verdict) : v.module === "compounders" ? compoundersPill(v.verdict) : youngPill(v.verdict);
+      : v.module === "buffett" ? verdictPill(v.verdict) : v.module === "lynch" ? lynchPill(v.verdict) : v.module === "compounders" ? compoundersPill(v.verdict) : v.module === "smith" ? smithPill(v.verdict) : youngPill(v.verdict);
     const views = s.views.map((v) => `<a class="sum-view" href="${SUMMARY_LINK[v.module]}${encodeURIComponent(c.ticker)}">${avatar(v.module)}<span>${esc(v.name)}</span>${pill(v)}</a>`).join("");
     const list = (xs, cls, mark) => `<ul class="sum-list ${cls}">${xs.map((x) => `<li><span class="mark">${mark}</span>${esc(x)}</li>`).join("")}</ul>`;
     return `<section class="card summary-box" aria-label="Summary">
@@ -1043,6 +1056,189 @@
       </div>`;
   }
 
+  // ------------------------------------------------------------------ Terry Smith (Fundsmith: buy good companies, don't overpay, do nothing)
+  const SMITH_TONE = { "Good company, fair price": "good", "Good company, pricey": "mid", "Nearly Fundsmith quality": "mid",
+    "Outside his circle": "neutral", "Not Fundsmith quality": "bad" };
+  const SMITH_SHORT = { "Good company, fair price": "Smith buy", "Good company, pricey": "Pricey", "Nearly Fundsmith quality": "Nearly" };
+  const smithPill = (v, cls = "", short = false) => `<span class="pill ${SMITH_TONE[v] || "neutral"} ${cls}">${esc((short && SMITH_SHORT[v]) || v || "–")}</span>`;
+  const fundsmithPill = (o) => `<span class="pill good" title="In Fundsmith LLP's latest 13F filing (its US-listed holdings)">Fundsmith owns it${o && o.weight != null ? " · " + pct(o.weight, 1) : ""}</span>`;
+
+  async function loadSmith() {
+    if (state.smith === undefined) state.smith = (await fetchJSON("terry_smith.json")) || null;
+    return state.smith;
+  }
+
+  async function renderSmith(keepSectorsOpen) {
+    const d = await loadSmith();
+    const crumbs = `<div class="crumbs"><a href="#/">Leaderboard</a> / Terry Smith</div>`;
+    if (!d) {
+      app.innerHTML = `${crumbs}<div class="card empty-state"><h2>No Terry Smith data yet</h2>
+        <p class="muted">It appears after the next pipeline run (click "Run workflow" in GitHub Actions).</p></div>`;
+      return;
+    }
+    const counts = {};
+    d.companies.filter(visible).forEach((c) => { counts[c.verdict] = (counts[c.verdict] || 0) + 1; });
+    const order = d.verdict_order || Object.keys(SMITH_TONE);
+    const chips = [`<button class="chip ${state.smithFilter ? "" : "sel"}" data-v="">All <span>${d.companies.filter(visible).length}</span></button>`]
+      .concat(order.map((v) => `<button class="chip ${state.smithFilter === v ? "sel" : ""}" data-v="${esc(v)}">${esc(v)} <span>${counts[v] || 0}</span></button>`))
+      .concat(d.counts && d.counts.fundsmith_owned ? [`<button class="chip ${state.smithFilter === "__owned" ? "sel" : ""}" data-v="__owned">Fundsmith owns <span>${d.counts.fundsmith_owned}</span></button>`] : []).join("");
+    const c = d.counts || {};
+    const v = c.verdicts || {};
+    const h = d.holdings;
+    const held = h ? h.positions.filter((p) => !p.put_call).slice(0, 12).map((p) => {
+      const inList = p.ticker && d.companies.some((x) => x.ticker === p.ticker);
+      const label = esc(p.ticker || p.issuer);
+      return `<li>${inList ? `<a href="#/terry-smith/${encodeURIComponent(p.ticker)}">${label}</a>` : label} <span class="muted small">${pct(p.weight, 1)}${p.change && p.change !== "Unchanged" ? " · " + esc(p.change) : ""}</span></li>`;
+    }).join("") : "";
+    app.innerHTML = `${crumbs}
+      <h1 class="co">${avatar("smith", true)}<span>Terry Smith <span class="muted" style="font-weight:500">Fundsmith: buy good companies, don't overpay, do nothing</span></span></h1>
+      <p class="lede">${esc(d.question)} Terry Smith has run the Fundsmith Equity Fund since 2010. Every year his letter compares the fund's companies with the market on the same few numbers: return on capital, gross and operating margins, cash conversion and interest cover, then free cash flow yield for the price. This screen uses those numbers, adds a check against each company's own industry, and leaves out the industries he avoids. <a href="https://github.com/JohnLKellyJr/investor-screener/blob/main/docs/modules/terry_smith.md" target="_blank" rel="noopener">Read the rules</a>.</p>
+      <div class="grid stats">
+        <div class="card stat"><div class="label">Stocks scored</div><div class="value">${d.companies.length}</div><div class="sub">${esc((d.universe || {}).description || "")}</div></div>
+        <div class="card stat"><div class="label">Good companies</div><div class="value">${(v["Good company, fair price"] || 0) + (v["Good company, pricey"] || 0)}</div><div class="sub">Quality score 80+ · ${v["Good company, fair price"] || 0} at a fair price with no red flags</div></div>
+        <div class="card stat"><div class="label">Fundsmith owns</div><div class="value">${h ? h.positions.filter((p) => !p.put_call).length : "–"}</div><div class="sub">${h ? `US-listed holdings, 13F for ${esc(h.period)} · <a href="${esc(h.url)}" target="_blank" rel="noopener">filing</a>` : "13F not available this run"}</div></div>
+        <div class="card stat"><div class="label">Data updated</div><div class="value" style="font-size:20px">${fmtDate(d.generated_at)}</div><div class="sub">SEC filings, end-of-day prices</div></div>
+      </div>
+      <div class="grid two section">
+        <div class="card playbook"><h2>How Smith plays it</h2><ul>
+          <li><b>Buy good companies.</b> High returns on capital in cash, from businesses that sell many small, repeat items, with a moat and room to reinvest. His fund's companies average about 32% return on capital, 60% gross margins and 27% operating margins, about double the market.</li>
+          <li><b>Don't overpay.</b> He looks at free cash flow yield (cash profit ÷ market value). A good company growing 10% a year at a 3–4% yield can beat a cheap, poor one over time. His fund's yield was 3.2% at the end of 2024.</li>
+          <li><b>Do nothing.</b> Hold for years and keep trading low. Sell when a company stops being good (returns fade), not when the price wobbles.</li></ul></div>
+        <div class="card"><h2>What Fundsmith owns now</h2>${held ? `<ul class="holdlist">${held}</ul><p class="note">Fundsmith LLP's latest 13F (US-listed shares only; its European holdings are not in it). Largest first.</p>` : '<p class="muted small">The 13F filing was not available this run.</p>'}</div>
+      </div>
+      <h2>Verdicts</h2>
+      <div class="chips">${chips}</div>
+      <div class="card section">
+        <div class="toolbar">
+          <input id="q" type="search" placeholder="Search ticker or name" value="${esc(state.smithSearch || "")}">
+          ${sectorPicker(d)}
+          <span class="muted small" id="count"></span>
+        </div>
+        <div class="table-wrap"><table id="tbl"><thead><tr>
+          <th>#</th><th class="sortable" data-sort="ticker">Company</th><th>Verdict</th>
+          <th class="sortable num" data-sort="quality_score">Quality</th>
+          <th class="sortable num" data-sort="roce" title="Return on capital employed, median of up to 10 years">ROCE</th>
+          <th class="sortable num" data-sort="gross_margin">Gross margin</th>
+          <th class="sortable num" data-sort="operating_margin" title="Last 12 months">Op. margin</th>
+          <th class="sortable num" data-sort="cash_conversion" title="Free cash flow ÷ net income, 5 years">Cash conv.</th>
+          <th class="sortable num" data-sort="revenue_growth" title="Revenue growth per year, last 5 years">Sales growth</th>
+          <th class="sortable num" data-sort="fcf_yield" title="Free cash flow after stock pay ÷ market cap">FCF yield</th>
+          <th class="sortable num" data-sort="market_cap">Market cap</th></tr></thead><tbody></tbody></table></div>
+        <p class="note">Quality score (0–100): returns 25%, moat and margins 20%, better than rivals 15%, cash 15%, growth 15%, balance sheet 10%. Price is judged separately: free cash flow yield 2%+ and yield plus growth 8%+ count as a fair price. Within each verdict, stocks with the fewest red flags come first, then the highest quality. Banks, insurers, REITs and utilities are left out; "Outside his circle" holds cyclical industries (oil, metals, chemicals, autos, airlines and similar), construction, housing and mining, which Smith avoids.</p>
+      </div>`;
+    app.querySelectorAll(".chip").forEach((b) => b.addEventListener("click", () => { state.smithFilter = b.dataset.v || null; renderSmith(); }));
+    document.getElementById("q").addEventListener("input", (e) => { state.smithSearch = e.target.value; fillSmith(d); });
+    app.querySelectorAll("th.sortable").forEach((th) => th.addEventListener("click", () => {
+      const key = th.dataset.sort;
+      const asc = ["ticker", "market_cap"].includes(key);
+      state.smithSort = state.smithSort && state.smithSort.key === key ? { key, dir: -state.smithSort.dir } : { key, dir: asc ? 1 : -1 };
+      fillSmith(d);
+    }));
+    wireSectorPicker((open) => { renderSmith(open); });
+    if (keepSectorsOpen) { const det = app.querySelector("details.sectors"); if (det) det.open = true; }
+    fillSmith(d);
+  }
+
+  function fillSmith(d) {
+    const f = state.smithFilter;
+    let rows = d.companies.filter((c) => matches(c, state.smithSearch || "") && visible(c)
+      && (!f || (f === "__owned" ? c.fundsmith_owns : c.verdict === f)));
+    if (state.smithSort) {
+      const { key, dir } = state.smithSort;
+      rows = rows.slice().sort((a, b) => {
+        const x = a[key], y = b[key];
+        if (x == null) return 1;
+        if (y == null) return -1;
+        return (x > y ? 1 : x < y ? -1 : 0) * dir;
+      });
+    }
+    document.getElementById("count").textContent = `${rows.length} of ${d.companies.length} companies`;
+    const tb = document.querySelector("#tbl tbody");
+    tb.innerHTML = rows.slice(0, 400).map((c, i) => `<tr class="link" data-t="${esc(c.ticker)}">
+      <td class="muted small">${i + 1}</td>
+      <td><div class="co">${logo(c.ticker)}<div><b>${esc(c.ticker)}</b> <span class="muted small">${esc(c.name)}</span><div class="muted small">${esc(c.sector_group || "")}</div></div></div></td>
+      <td>${smithPill(c.verdict)}${c.fundsmith_owns ? ` ${fundsmithPill((d.owned || {})[c.ticker])}` : ""}${c.outside_circle ? ` <span class="pill neutral">${esc(c.outside_circle)}</span>` : ""}${(c.flags || []).map((x) => ` <span class="pill mid" title="Red flag">${esc(x)}</span>`).join("")}</td>
+      <td class="num">${c.quality_score.toFixed(0)}<span class="bar"><i style="width:${Math.max(0, Math.min(100, c.quality_score))}%"></i></span></td>
+      <td class="num">${pct(c.roce, 0)}</td>
+      <td class="num">${pct(c.gross_margin, 0)}</td>
+      <td class="num">${pct(c.operating_margin, 0)}</td>
+      <td class="num">${pct(c.cash_conversion, 0)}</td>
+      <td class="num">${pct(c.revenue_growth, 0)}</td>
+      <td class="num">${pct(c.fcf_yield, 1)}</td>
+      <td class="num">${money(c.market_cap)}</td></tr>`).join("") || `<tr><td colspan="11" class="muted">No companies match.</td></tr>`;
+    tb.querySelectorAll("tr.link").forEach((tr) => tr.addEventListener("click", () => { location.hash = "#/terry-smith/" + encodeURIComponent(tr.dataset.t); }));
+  }
+
+  async function renderSmithDetail(ticker) {
+    await Promise.all([loadSmith(), loadBuffett(), loadLynch(), loadDruck()]);
+    state.smithDetails = state.smithDetails || {};
+    const c = state.smithDetails[ticker] || (state.smithDetails[ticker] = await fetchJSON("terry_smith/" + encodeURIComponent(ticker) + ".json"));
+    const crumbs = `<div class="crumbs"><a href="#/">Leaderboard</a> / <a href="#/terry-smith">Terry Smith</a> / ${esc(ticker)}</div>`;
+    if (!c) {
+      app.innerHTML = `${crumbs}<div class="card empty-state"><h2>${esc(ticker)} is not in today's Terry Smith results</h2>
+        <p class="muted" id="why">It may be under $300M, a bank, insurer, REIT or utility, have fewer than 6 years of data, or be missing price data.</p></div>`;
+      const ex = state.smithExcluded || (state.smithExcluded = await fetchJSON("terry_smith_excluded.json"));
+      const why = document.getElementById("why");
+      if (ex && why) {
+        const REASONS = {
+          no_10k: "No 10-K annual data in SEC filings (often a foreign company filing 20-F reports, or a fund).",
+          excluded_type: "Excluded: banks, insurers, lenders, funds, REITs, utilities and SPACs, which Smith doesn't own.",
+          too_short: "Fewer than 6 years of annual data.",
+          no_price: "No price data was available today.",
+          below_min_cap: "Market cap is under $300M.",
+          skipped_time_budget: "Not reached before today's run hit its time limit.",
+        };
+        const hit = (ex.companies || []).find((x) => x.ticker === ticker);
+        why.textContent = hit ? (REASONS[hit.reason] || hit.reason) : "Not listed on NYSE or Nasdaq as common stock in SEC's ticker list.";
+      }
+      return;
+    }
+    const groups = [];
+    c.metrics.forEach((m) => { if (!groups.includes(m.category)) groups.push(m.category); });
+    const metricRows = groups.map((g) => `<tr class="cat"><td colspan="4">${esc(g)}</td></tr>` +
+      c.metrics.filter((m) => m.category === g).map((m) => `<tr>
+        <td>${esc(m.label)}${m.note ? `<div class="note">${esc(m.note)}</div>` : ""}</td>
+        <td class="num">${esc(m.display)}</td><td>${ratingPill(m.rating)}</td><td class="rule">${esc(m.rule)}</td></tr>`).join("")).join("");
+    const hist = c.history.map((h) => `<tr><td>${h.fy}</td><td class="num">${money(h.revenue)}</td><td class="num">${pct(h.gross_margin, 0)}</td>
+      <td class="num">${pct(h.operating_margin, 0)}</td><td class="num">${pct(h.roce, 0)}</td><td class="num">${money(h.free_cash_flow)}</td><td class="num">${money(h.sbc)}</td></tr>`).join("");
+    const manual = c.manual_checklist.map((m) => `<li><span class="mark">?</span><div>${esc(m.question)}</div></li>`).join("");
+    const edgar = c.latest_10k_url || (c.cik ? `https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&CIK=${c.cik}&type=10-K` : null);
+    const buff = state.buffett && state.buffett.companies.concat(state.buffett.knocked_out || []).find((x) => x.ticker === c.ticker);
+    const lyn = state.lynch && state.lynch.companies.find((x) => x.ticker === c.ticker);
+    const flags = (c.flags || []).concat(c.warnings || []);
+    const peers = c.peers || {};
+    const pm = peers.operating_margin;
+    app.innerHTML = `${crumbs}
+      <div class="head">
+        <div><h1 class="co">${logo(c.ticker, true)}<span>${esc(c.name)} <span class="muted" style="font-weight:500">${esc(c.ticker)}</span></span></h1>
+          <div class="muted small">${esc(c.exchange)}${c.sector ? " · " + esc(c.sector) : ""} · ${c.years_of_data} years of SEC data · FY${c.latest_fiscal_year}${edgar ? ` · <a href="${esc(edgar)}" target="_blank" rel="noopener">${c.latest_10k_url ? "Latest 10-K (annual report)" : "10-K filings"}</a>` : ""}${buff ? ` · <a href="#/buffett/${encodeURIComponent(c.ticker)}">Buffett's view</a> ${buff.passed_knockouts ? verdictPill(buff.verdict) : '<span class="pill bad">Knocked out</span>'}` : ""}${lyn ? ` · <a href="#/lynch/${encodeURIComponent(c.ticker)}">Lynch's view</a> ${lynchPill(lyn.verdict)}` : ""}${druckOwns(c.ticker)}</div></div>
+        <div style="text-align:right">${smithPill(c.verdict, "verdict")}${c.fundsmith_owns ? " " + fundsmithPill(c.fundsmith_owns) : ""}
+          <div class="muted small" style="margin-top:6px">${price(c.price)} · ${money(c.market_cap)} market cap · ${fmtDate(c.price_as_of)}</div></div>
+      </div>
+      ${summaryBox(c)}
+      ${c.outside_circle ? `<div class="warn">${esc((c.notes || [])[0] || "")}</div>` : ""}
+      ${flags.map((w) => `<div class="warn">⚠ ${esc(w)}</div>`).join("")}
+      <div class="grid stats">
+        <div class="card stat"><div class="label">Quality score</div><div class="value">${c.quality_score.toFixed(0)} / 100</div><div class="sub">80+ is a good company by Smith's numbers</div></div>
+        <div class="card stat"><div class="label">Return on capital employed</div><div class="value">${pct(c.roce, 0)}</div><div class="sub">Median of ${c.years_of_data} years · Fundsmith's companies 32%, S&P 500 16%</div></div>
+        <div class="card stat"><div class="label">Margins</div><div class="value">${pct(c.gross_margin, 0)}</div><div class="sub">Gross · operating ${pct(c.operating_margin, 0)}${pm ? ` (industry median ${pct(pm.median, 0)})` : ""}</div></div>
+        <div class="card stat"><div class="label">Free cash flow yield</div><div class="value">${pct(c.fcf_yield, 1)}</div>
+          <div class="sub">${c.price_ok ? "A fair price by Smith's test" : "Pricey by Smith's test"} · with growth ${pct(c.implied_return, 1)} a year</div></div>
+      </div>
+      <div class="card section"><h2>Smith's tests</h2>
+        <div class="table-wrap"><table class="metrics"><thead><tr><th>Test</th><th class="num">Value</th><th>Rating</th><th>Rule</th></tr></thead><tbody>${metricRows}</tbody></table></div>
+      </div>
+      <div class="card section"><h2>History</h2>
+        <div class="table-wrap"><table><thead><tr><th>FY</th><th class="num">Revenue</th><th class="num">Gross margin</th><th class="num">Op. margin</th>
+        <th class="num">ROCE</th><th class="num">Free cash flow</th><th class="num">Stock pay</th></tr></thead><tbody>${hist}</tbody></table></div>
+      </div>
+      <div class="grid two section">
+        <div class="card"><h2>Before you buy</h2><p class="note" style="margin-top:-6px">Questions Smith would want answered. The screen can't.</p><ul class="checks">${manual}</ul></div>
+        <div class="card"><h2>Notes</h2>${(c.notes || []).filter((n) => !n.startsWith("Outside his circle")).map((n) => `<p class="note">${esc(n)}</p>`).join("") || '<p class="muted small">No data warnings.</p>'}
+          <p class="note">ROCE = operating profit ÷ average (equity + debt − cash), goodwill included. Free cash flow yield = (operating cash flow − capital spending − stock pay) ÷ market cap; Smith counts stock pay as a cost. Industry = other US-listed companies scored here with the same SIC code, so foreign rivals are not counted. Prices: ${esc(c.price_source || "–")}. Financials: SEC EDGAR XBRL.</p></div>
+      </div>`;
+  }
+
   // ------------------------------------------------------------------ Stanley Druckenmiller (+ Soros flag)
   const DR_TONE = { "Overweight": "good", "Trend only": "mid", "Early: wait for price": "mid", "Fragile rally": "mid",
     "Neutral": "neutral", "Price disagrees": "neutral", "Underweight": "bad", "Avoid": "bad" };
@@ -1357,6 +1553,8 @@
     if (parts[0] === "young-buffett") return renderYoung();
     if (parts[0] === "compounders" && parts[1]) return renderCompoundersDetail(decodeURIComponent(parts[1]).toUpperCase());
     if (parts[0] === "compounders") return renderCompounders();
+    if (parts[0] === "terry-smith" && parts[1]) return renderSmithDetail(decodeURIComponent(parts[1]).toUpperCase());
+    if (parts[0] === "terry-smith") return renderSmith();
     if (parts[0] === "druckenmiller" && parts[1] === "holdings") return renderDruck(true);
     if (parts[0] === "druckenmiller" && parts[1]) return renderDruckDetail(decodeURIComponent(parts[1].split("#")[0]).toUpperCase());
     if (parts[0] === "druckenmiller") return renderDruck();

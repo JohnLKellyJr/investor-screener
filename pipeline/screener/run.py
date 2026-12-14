@@ -20,7 +20,7 @@ from pathlib import Path
 
 import yaml
 
-from . import buffett, druckenmiller, compounders, lynch, young_buffett
+from . import buffett, druckenmiller, compounders, lynch, terry_smith, young_buffett
 from .financials import annual_table, apply_splits, latest_shares_outstanding, trailing_twelve_months
 from .http import Fetcher
 from .macro import FRED_HOSTS, Macro
@@ -35,10 +35,10 @@ log = logging.getLogger("screener")
 ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_TREASURY = 0.045
 TABLE_VERSION = 9
-MODULES = ("buffett", "lynch", "young", "compounders")
+MODULES = ("buffett", "lynch", "young", "compounders", "smith")
 _COMMON = ("listed", "skipped_time_budget", "no_10k", "excluded_type", "no_price", "below_min_cap", "scored", "error")
 STATUSES = {"buffett": _COMMON + ("too_short_or_losses",), "lynch": _COMMON + ("too_short", "losing_money"),
-            "young": _COMMON + ("too_short",), "compounders": _COMMON + ("too_short", "too_big")}
+            "young": _COMMON + ("too_short",), "compounders": _COMMON + ("too_short", "too_big"), "smith": _COMMON + ("too_short",)}
 
 
 def load_yaml(path: Path) -> dict:
@@ -321,6 +321,55 @@ def write_compounders_output(out_dir: Path, results: list[dict], meta: dict) -> 
     return payload
 
 
+FUNDSMITH_CIK = 1569205
+
+
+def fundsmith_holdings(fetcher, prices, listings, cache: Path) -> dict | None:
+    """Fundsmith LLP's latest 13F (its US-listed holdings). A bonus: never fails the run."""
+    try:
+        return druckenmiller.Druckenmiller(fetcher, prices).holdings(listings, cache, cik=FUNDSMITH_CIK, filer="Fundsmith LLP")
+    except Exception as exc:
+        log.warning("Fundsmith 13F failed: %s", exc)
+        return None
+
+
+def write_smith_output(out_dir: Path, results: list[dict], meta: dict, holdings: dict | None = None) -> dict:
+    """Write data/terry_smith.json (leaderboard) and data/terry_smith/<TICKER>.json (detail)."""
+    out_dir.mkdir(parents=True, exist_ok=True)
+    detail_dir = out_dir / "terry_smith"
+    detail_dir.mkdir(exist_ok=True)
+    for old in detail_dir.glob("*.json"):
+        old.unlink()
+    owned = {}
+    for h in (holdings or {}).get("positions", []):
+        if h.get("ticker") and not h.get("put_call"):
+            owned[h["ticker"]] = {"value": h["value"], "weight": h["weight"], "change": h["change"]}
+    for r in results:
+        r["fundsmith_owns"] = owned.get(r["ticker"])
+        (detail_dir / f"{r['ticker']}.json").write_text(json.dumps(_round(r), separators=(",", ":")))
+    rows = sorted((terry_smith.summary_row(r) for r in results), key=terry_smith.sort_key)
+    for row in rows:
+        row["fundsmith_owns"] = row["ticker"] in owned
+    verdicts = {v: 0 for v in terry_smith.VERDICTS}
+    for r in rows:
+        verdicts[r["verdict"]] = verdicts.get(r["verdict"], 0) + 1
+    payload = {
+        "module": "terry_smith",
+        "title": "Terry Smith",
+        "question": "Is this a good company (high returns, high margins, real cash, little debt, still growing, better than its rivals), and is the price fair?",
+        **meta,
+        "counts": {**meta.get("counts", {}), "verdicts": verdicts, "fundsmith_owned": sum(1 for r in rows if r["fundsmith_owns"])},
+        "verdict_order": list(terry_smith.VERDICTS),
+        "top10": featured(rows, lambda r: r["verdict_rank"] <= 2),
+        "sectors": SECTORS,
+        "companies": rows,
+        "holdings": holdings,
+        "owned": owned,
+    }
+    (out_dir / "terry_smith.json").write_text(json.dumps(_round(payload), separators=(",", ":")))
+    return payload
+
+
 def write_druckenmiller_output(out_dir: Path, built: dict, meta: dict) -> dict:
     """Write data/druckenmiller.json (dashboard + asset list) and data/druckenmiller/<TICKER>.json."""
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -446,6 +495,7 @@ def main(argv=None) -> int:
         return 1
 
     listings = sec.listings()
+    sec_listings = listings
     if args.only != "stocks":
         run_druckenmiller(fetcher, prices, listings, cache, Path(args.out), {
             "generated_at": datetime.now(timezone.utc).isoformat(timespec="seconds"), "http_stats": fetcher.stats})
@@ -483,6 +533,8 @@ def main(argv=None) -> int:
             status["young"] = ("excluded_type", prof.kind)
         if compounders.eligibility([None] * compounders.MIN_YEARS, prof.kind, prof.sic):
             status["compounders"] = ("excluded_type", prof.kind)
+        if terry_smith.eligibility([None] * terry_smith.MIN_YEARS, prof.kind, prof.sic):
+            status["smith"] = ("excluded_type", prof.kind)
         if len(status) == len(MODULES):
             return status
         # SEC's "recent filings" list can miss the last 10-K for busy filers (lots of Form 4s),
@@ -511,6 +563,10 @@ def main(argv=None) -> int:
             reason = compounders.eligibility(rows, prof.kind, prof.sic)
             if reason:
                 status["compounders"] = (reason, None)
+        if "smith" not in status:
+            reason = terry_smith.eligibility(rows, prof.kind, prof.sic)
+            if reason:
+                status["smith"] = (reason, None)
         if len(status) == len(MODULES):
             return status
         ph = prices.history(listing.ticker)
@@ -522,7 +578,7 @@ def main(argv=None) -> int:
         if not mcap or mcap < min(min_cap, young_min_cap):
             return {m: status.get(m, ("below_min_cap", None)) for m in MODULES}
         if mcap < min_cap:  # small companies: only the Young Buffett module looks at them
-            for m in ("buffett", "lynch"):
+            for m in ("buffett", "lynch", "smith"):
                 status.setdefault(m, ("below_min_cap", None))
         if mcap < young_min_cap:
             status.setdefault("young", ("below_min_cap", None))
@@ -583,6 +639,16 @@ def main(argv=None) -> int:
                 res["warnings"].append(changed)
             res.update(common)
             status["compounders"] = ("scored", res)
+        if "smith" not in status:
+            res = terry_smith.evaluate(terry_smith.Inputs(
+                ticker=listing.ticker, name=name, kind=prof.kind, rows=rows, price=ph.price, price_as_of=ph.as_of,
+                market_cap=mcap, ttm=ttm, sic=prof.sic, exchange=listing.exchange, sector=prof.sic_description,
+                restatements=prof.restatement_8k, treasury_10y=treasury,
+            ))
+            if changed:
+                res["warnings"].append(changed)
+            res.update(common)
+            status["smith"] = ("scored", res)
         return status
 
     counts = {m: dict.fromkeys(STATUSES[m], 0) for m in MODULES}
@@ -614,8 +680,9 @@ def main(argv=None) -> int:
             done += 1
             if time.time() - last_log > 60:
                 last_log = time.time()
-                log.info("%d/%d done, scored: Buffett %d, Lynch %d, Young Buffett %d, Compounders %d", done, len(listings),
-                         len(results["buffett"]), len(results["lynch"]), len(results["young"]), len(results["compounders"]))
+                log.info("%d/%d done, scored: Buffett %d, Lynch %d, Young Buffett %d, Compounders %d, Smith %d", done, len(listings),
+                         len(results["buffett"]), len(results["lynch"]), len(results["young"]), len(results["compounders"]),
+                         len(results["smith"]))
                 log.info("HTTP: %s", fetcher.stats)
 
     base_meta = {
@@ -631,6 +698,7 @@ def main(argv=None) -> int:
                   "Not writing results, so the last good data stays on the site. Try again later.", worst * 100)
         log.info("HTTP: %s", fetcher.stats)
         return 1
+    terry_smith.apply_peers(results["smith"])
     log.info("Summary boxes for %d companies", summary.attach(results))
     out_dir = Path(args.out)
     skipped = counts["buffett"].get("skipped_time_budget", 0)
@@ -676,6 +744,19 @@ def main(argv=None) -> int:
         {"companies": sorted(dropped["compounders"], key=lambda d: d["ticker"])}, separators=(",", ":")))
     log.info("Compounders: %d companies, %d candidates", len(compounders_payload["companies"]),
              compounders_payload["counts"]["verdicts"].get("Compounder candidate", 0))
+    smith_payload = write_smith_output(out_dir, results["smith"], {
+        **base_meta,
+        "universe": {"description": "US-listed stocks (NYSE, Nasdaq) with market cap ≥ $300M, excluding banks, insurers, "
+                                    "REITs and utilities", "min_market_cap_usd": min_cap},
+        "counts": {**counts["smith"], "excluded_by_type": excluded_by_type["smith"]},
+        "partial": skipped > 0,
+        "sources": ["SEC EDGAR XBRL company facts and submissions", "SEC EDGAR 13F (Fundsmith LLP)",
+                    "Yahoo Finance / Stooq end-of-day prices", "FRED (DGS10)"],
+    }, fundsmith_holdings(fetcher, prices, sec_listings, cache))
+    (out_dir / "terry_smith_excluded.json").write_text(json.dumps(
+        {"companies": sorted(dropped["smith"], key=lambda d: d["ticker"])}, separators=(",", ":")))
+    log.info("Terry Smith: %d companies, %d good companies at a fair price", len(smith_payload["companies"]),
+             smith_payload["counts"]["verdicts"].get("Good company, fair price", 0))
     log.info("HTTP: %s", fetcher.stats)
     if skipped:
         log.warning("Time budget reached: %d companies skipped this run", skipped)

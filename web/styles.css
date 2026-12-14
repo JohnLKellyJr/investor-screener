@@ -278,3 +278,7 @@ details.sectors summary::-webkit-details-marker { display: none; }
 .lb-main .stat .value { font-size: 26px; }
 .col .pill { max-width: 100%; overflow: hidden; text-overflow: ellipsis; vertical-align: middle; }
 .col li a > span:last-child > .tk + .pill, .col li a > span:last-child > .pill { display: inline-block; }
+/* Terry Smith: Fundsmith holdings list */
+.holdlist { list-style: none; padding: 0; margin: 0; columns: 2; column-gap: 24px; }
+.holdlist li { padding: 6px 0; border-bottom: 1px solid var(--line); break-inside: avoid; display: flex; justify-content: space-between; gap: 8px; }
+.holdlist a { font-weight: 600; }
