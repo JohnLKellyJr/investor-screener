@@ -117,3 +117,10 @@ def test_summary_mentions_smith():
     pricey["sector_group"] = "Consumer Staples"
     s2 = summary.build(None, None, None, None, pricey)
     assert any("wait for a better price" in c for c in s2["catch"])
+
+
+def test_short_record_is_capped_below_a_buy():
+    res = ts.evaluate(inputs(business(years=7)))
+    assert res["verdict"] == "Nearly Fundsmith quality"
+    assert res["short_record"]
+    assert any(w.startswith("Short record") for w in res["warnings"])

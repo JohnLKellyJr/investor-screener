@@ -1087,8 +1087,8 @@
         ["cash_conversion", "Cash conv.", "Free cash flow ÷ net income, 5 years", (c) => pct(c.cash_conversion, 0)],
         ["revenue_growth", "Sales growth", "Revenue growth per year, last 5 years", (c) => pct(c.revenue_growth, 0)],
         ["fcf_yield", "FCF yield", "Free cash flow after stock pay ÷ market cap", (c) => pct(c.fcf_yield, 1)]],
-      tableNote: `Quality score (0–100): returns 25%, moat and margins 20%, better than rivals 15%, cash 15%, growth 15%, balance sheet 10%. Price is judged separately: free cash flow yield 2%+ and yield plus growth 8%+ count as a fair price. Within each verdict, stocks with the fewest red flags come first, then the highest quality. Banks, insurers, REITs and utilities are left out; "Outside his circle" holds cyclical industries (oil, metals, chemicals, autos, airlines and similar), construction, housing and mining, which Smith avoids.`,
-      extraPill: (c) => (c.outside_circle ? ` <span class="pill neutral">${esc(c.outside_circle)}</span>` : ""),
+      tableNote: `Quality score (0–100): returns 25%, moat and margins 20%, better than rivals 15%, cash 15%, growth 15%, balance sheet 10%. Price is judged separately: free cash flow yield 2%+ and yield plus growth 8%+ count as a fair price. Within each verdict, stocks with the fewest red flags come first, then the highest quality. A buy needs 8+ years of data; shorter records are capped at "Nearly". Banks, insurers, REITs and utilities are left out; "Outside his circle" holds cyclical industries (oil, metals, chemicals, autos, airlines and similar), construction, housing and mining, which Smith avoids.`,
+      extraPill: (c) => (c.outside_circle ? ` <span class="pill neutral">${esc(c.outside_circle)}</span>` : "") + `${c.short_record ? ` <span class="pill neutral" title="Fewer than 8 years of SEC data: capped below a buy">Short record</span>` : ""}`,
       detailStats: (c) => {
         const pm = (c.peers || {}).operating_margin;
         return `<div class="card stat"><div class="label">Return on capital employed</div><div class="value">${pct(c.roce, 0)}</div><div class="sub">Median of ${c.years_of_data} years · Fundsmith's companies 32%, S&P 500 16%</div></div>
@@ -1120,8 +1120,9 @@
         ["roic", "ROIC", "Return on invested capital, 5-year median", (c) => pct(c.roic, 0)],
         ["gross_margin", "Gross margin", "", (c) => pct(c.gross_margin, 0)],
         ["price_to_gross_profit", "Price ÷ gross profit", "Market value ÷ gross profit", (c) => (c.price_to_gross_profit == null ? "–" : num(c.price_to_gross_profit, 1) + "×")]],
-      tableNote: `Score (0–100): growing scale 30%, sharing the savings 25%, return on capital 20%, reinvesting 15%, owner-like 10%. Price is judged separately: market value up to 8× gross profit is fair. "Margin change" in points: flat or falling while sales grow means savings are passed on. Banks, insurers, REITs and utilities are left out.`,
-      extraPill: () => "",
+      tableNote: `Score (0–100): growing scale 30%, sharing the savings 25%, return on capital 20%, reinvesting 15%, owner-like 10%. Price is judged separately: market value up to 8× gross profit is fair. Drugmakers and companies with gross margins above 50% (premium pricing) can't qualify, and a buy needs 8+ years of data. "Margin change" in points: flat or falling while sales grow means savings are passed on. Banks, insurers, REITs and utilities are left out.`,
+      extraPill: (c) => (c.outside_model ? ` <span class="pill neutral">${esc(c.outside_model)}</span>` : "") + `${c.short_record ? ` <span class="pill neutral" title="Fewer than 8 years of SEC data: capped below a buy">Short record</span>` : ""}`,
+      warnFirstNote: (c) => !!c.outside_model,
       detailStats: (c) => `<div class="card stat"><div class="label">Sales growth</div><div class="value">${pct(c.revenue_growth, 0)}</div><div class="sub">A year over 5 years</div></div>
         <div class="card stat"><div class="label">Margin while growing</div><div class="value">${c.margin_change == null ? "–" : (c.margin_change >= 0 ? "+" : "") + (c.margin_change * 100).toFixed(1) + " pts"}</div><div class="sub">5-year change · flat or lower means savings shared</div></div>
         <div class="card stat"><div class="label">Price ÷ gross profit</div><div class="value">${c.price_to_gross_profit == null ? "–" : num(c.price_to_gross_profit, 1) + "×"}</div><div class="sub">${c.price_ok ? "A fair price by this test" : "Pricey by this test"} · ROIC ${pct(c.roic, 0)}</div></div>`,
@@ -1148,8 +1149,8 @@
         ["eps_growth", "EPS growth", "Per year, last 5 years", (c) => pct(c.eps_growth, 0)],
         ["share_change", "Shares/yr", "Share count change per year, 5 years", (c) => (c.share_change == null ? "–" : (c.share_change >= 0 ? "+" : "") + (c.share_change * 100).toFixed(1) + "%")],
         ["fcf_yield", "FCF yield", "Free cash flow after stock pay ÷ market cap", (c) => pct(c.fcf_yield, 1)]],
-      tableNote: `Score (0–100): extraordinary business 40%, talented management 30%, reinvestment runway 30%. A leg stands when it earns 70% of its points (business) or 60% (management, runway). Price is judged separately: a free cash flow yield of 3%+ (33× or less) is fair. "Two legs standing" needs the business leg. Banks, insurers, REITs and utilities are left out.`,
-      extraPill: (c) => (c.missing_leg ? ` <span class="pill neutral" title="The leg that doesn't stand">Missing: ${esc(c.missing_leg.toLowerCase())}</span>` : ""),
+      tableNote: `Score (0–100): extraordinary business 40%, talented management 30%, reinvestment runway 30%. A leg stands when it earns 70% of its points (business) or 60% (management, runway). Price is judged separately: a free cash flow yield of 3%+ (33× or less) is fair. "Two legs standing" needs the business leg; it also holds three-legged companies with fewer than 8 years of data. Banks, insurers, REITs and utilities are left out.`,
+      extraPill: (c) => (c.missing_leg && !c.short_record ? ` <span class="pill neutral" title="The leg that doesn't stand">Missing: ${esc(c.missing_leg.toLowerCase())}</span>` : "") + `${c.short_record ? ` <span class="pill neutral" title="Fewer than 8 years of SEC data: capped below a buy">Short record</span>` : ""}`,
       detailStats: (c) => {
         const L = c.legs || {};
         const leg = (k) => `${(c.legs_up || []).includes(k) ? "✓" : "✗"} ${L[k] == null ? "–" : Math.round(L[k] * 100) + "%"}`;

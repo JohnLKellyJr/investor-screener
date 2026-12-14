@@ -105,3 +105,23 @@ def test_summary_mentions_akre_and_sleep():
     sl["sector_group"] = "Consumer Staples"
     s2 = summary.build(None, None, None, None, None, sl, None)
     assert any(x.startswith("Nick Sleep's scale economies") for x in s2["good"])
+
+
+# ------------------------------------------------------------------ record length and Sleep's model (Chris, 2026-12-14)
+
+def test_short_record_caps_akre_and_sleep():
+    a = ak.evaluate(akre_inputs(compounder(years=7)))
+    assert a["verdict"] == "Two legs standing" and a["short_record"]
+    assert any(w.startswith("Short record") for w in a["warnings"])
+    s = ns.evaluate(sleep_inputs(rows_for(years=7, gm_end=0.12)))
+    assert s["verdict"] == "Early scale story"
+
+
+def test_sleep_rejects_premium_margins_and_drugmakers():
+    hi = ns.evaluate(sleep_inputs(rows_for(gm=0.83, gm_end=0.77, om=0.3)))
+    assert hi["verdict"] == "Not a scale-economies business"
+    assert hi["outside_model"] == "Premium pricing"
+    inp = sleep_inputs(rows_for(gm_end=0.12))
+    inp.sic = 2834
+    drug = ns.evaluate(inp)
+    assert drug["verdict"] == "Not a scale-economies business" and drug["outside_model"] == "Drugmaker"

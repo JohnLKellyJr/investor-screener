@@ -50,6 +50,9 @@ Stock pay is subtracted because Smith counts it as a real cost. A **fair price**
 
 ## Verdicts
 
+A buy (verdicts 1 and 2) needs **8+ years** of SEC data, so the record includes at least one bad stretch; shorter records are capped at "Nearly Fundsmith quality" with a "Short record" warning (added 2026-12-14 after Harmony Biosciences, 7 years of data, topped the lists).
+
+
 1. **Good company, fair price** ("Smith buy"): quality ≥ 80, fair price, no red flags.
 2. **Good company, pricey:** quality ≥ 80, at most one red flag, price fails.
 3. **Nearly Fundsmith quality:** quality ≥ 65, fair price, at most one red flag.

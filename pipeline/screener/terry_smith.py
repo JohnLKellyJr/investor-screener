@@ -33,6 +33,13 @@ GROWTH_CAP = 0.12             # growth used in the implied return is capped here
 FCF_YIELD_OK = 0.02
 IMPLIED_OK = 0.08
 
+BUY_MIN_YEARS = 8             # a buy needs a record through good and bad years
+
+
+def short_record_note(years: int) -> str:
+    return (f"Short record: only {years} years of SEC data. A buy needs {BUY_MIN_YEARS}+ years, so the company has "
+            "been tested by at least one bad stretch; until then it is capped one level below a buy.")
+
 CATEGORY_WEIGHTS = {"Returns": 25, "Moat and margins": 20, "Better than rivals": 15, "Cash": 15,
                     "Growth": 15, "Balance sheet": 10}
 PRICE_CATEGORY = "Don't overpay"
@@ -333,6 +340,13 @@ def finish(res: dict) -> None:
         verdict = "Nearly Fundsmith quality"
     else:
         verdict = "Not Fundsmith quality"
+    short = res.get("years_of_data", 99) < BUY_MIN_YEARS
+    if short and VERDICTS[verdict] <= 2:
+        verdict = "Nearly Fundsmith quality"
+    res["short_record"] = short
+    res["warnings"] = [w for w in res["warnings"] if not w.startswith("Short record")]
+    if short:
+        res["warnings"].append(short_record_note(res["years_of_data"]))
     res["quality_score"] = round(q, 1)
     res["price_ok"] = price_ok
     res["verdict"] = verdict
@@ -435,7 +449,7 @@ def sort_key(row: dict):
 def summary_row(res: dict) -> dict:
     keys = ("ticker", "name", "exchange", "sector", "kind", "price", "market_cap", "quality_score", "verdict", "verdict_rank",
             "roce", "gross_margin", "operating_margin", "cash_conversion", "revenue_growth", "fcf_yield", "implied_return",
-            "outside_circle", "price_ok", "industry_rank")
+            "outside_circle", "price_ok", "industry_rank", "short_record")
     row = {k: res.get(k) for k in keys}
     row["sector_group"] = res.get("sector_group", "Other")
     row["flag_count"] = len(res.get("flags") or [])
