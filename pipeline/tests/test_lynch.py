@@ -205,7 +205,7 @@ def test_run_main_writes_both_modules(tmp_path, monkeypatch):
         def company_facts(self, cik): return facts.get(cik)
 
     class FakePrices:
-        def __init__(self, f): pass
+        def __init__(self, f, *a): pass
         def probe(self): return {"yfinance": "ok"}
         def history(self, t):
             ph = flat_prices(50.0)

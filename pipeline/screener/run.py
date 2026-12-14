@@ -430,7 +430,8 @@ def main(argv=None) -> int:
 
     cache = Path(args.cache)
     fetcher = Fetcher(ua, cache_dir=cache, min_interval={**SEC_HOSTS, **PRICE_HOSTS, **FRED_HOSTS, **druckenmiller.OPENFIGI_HOSTS}, retries=PRICE_RETRIES, timeouts=PRICE_TIMEOUTS)
-    sec, prices, macro = SEC(fetcher), Prices(fetcher), Macro(fetcher)
+    massive_key = os.environ.get("MASSIVE_API_KEY", "").strip() or None
+    sec, prices, macro = SEC(fetcher), Prices(fetcher, massive_key, cache), Macro(fetcher)
 
     started = time.time()
     t10 = macro.treasury_10y()
@@ -440,7 +441,7 @@ def main(argv=None) -> int:
 
     probe = prices.probe()
     log.info("Price source check (AAPL): %s", probe)
-    if all(v != "ok" for v in probe.values()):
+    if not any(v.startswith("ok") for v in probe.values()):
         log.error("No price source is reachable from this machine; stocks can't be valued. Stopping early.")
         return 1
 
