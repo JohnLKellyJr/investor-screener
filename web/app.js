@@ -184,7 +184,7 @@
     const agree = consensus(d, ly, dr, yb, hb);
     if (!d && !ly && !dr) return emptyState();
     const cols = MODULES.map((m) => {
-      const head = `<header class="inv">${avatar(m.key)}<div><a href="#/${m.href || m.key}">${esc(m.name)}</a><div class="style">${esc(m.style)}</div></div></header>`;
+      const head = `<header class="inv" style="--inv:${m.color}">${avatar(m.key)}<div><a href="#/${m.href || m.key}">${esc(m.name)}</a><div class="style">${esc(m.style)}</div></div></header>`;
       if (m.key === "buffett" && d) {
         const byTicker = Object.fromEntries(d.companies.map((c) => [c.ticker, c]));
         const top = featured(d.companies.filter((c) => c.verdict_rank <= 3 && visible(c))).map((c) => c.ticker);
