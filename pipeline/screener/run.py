@@ -20,7 +20,7 @@ from pathlib import Path
 
 import yaml
 
-from . import buffett, chuck_akre, druckenmiller, compounders, lynch, nick_sleep, terry_smith, young_buffett
+from . import ai_take, buffett, chuck_akre, druckenmiller, compounders, lynch, nick_sleep, terry_smith, young_buffett
 from .financials import annual_table, apply_splits, latest_shares_outstanding, trailing_twelve_months
 from .http import Fetcher
 from .macro import FRED_HOSTS, Macro
@@ -828,6 +828,12 @@ def main(argv=None) -> int:
     log.info("Nick Sleep: %d companies, %d buys. Chuck Akre: %d companies, %d buys",
              len(sleep_payload["companies"]), sleep_payload["counts"]["verdicts"].get("Scale economies shared", 0),
              len(akre_payload["companies"]), akre_payload["counts"]["verdicts"].get("Three legs, fair price", 0))
+    # Claude's "investor's take" on each module's top picks (needs ANTHROPIC_API_KEY; skipped without it).
+    ai_take.run(fetcher, results, {
+        "buffett": payload["top10"], "lynch": lynch_payload["top10"], "young": young_payload["top10"],
+        "compounders": compounders_payload["top10"], "smith": smith_payload["top10"],
+        "sleep": sleep_payload["top10"], "akre": akre_payload["top10"],
+    }, out_dir, cache)
     log.info("HTTP: %s", fetcher.stats)
     if skipped:
         log.warning("Time budget reached: %d companies skipped this run", skipped)
