@@ -44,6 +44,7 @@ jobs:
         working-directory: pipeline
         env:
           SEC_USER_AGENT: ${{ secrets.SEC_USER_AGENT }}
+          MASSIVE_API_KEY: ${{ secrets.MASSIVE_API_KEY }}   # optional free key: backup prices when Yahoo blocks
         run: python -m screener.run
 
       - name: Commit results
