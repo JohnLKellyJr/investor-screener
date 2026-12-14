@@ -486,3 +486,13 @@ def test_amazing_needs_steady_recent_earnings():
     inp.ttm = {"net_income": rows[-1]["net_income"] * 0.88, "end": "2026-09-30", "months": 9}
     res = buffett.evaluate(inp)
     assert res["valuation"]["rating"] == "Fair price" and not res["recent_earnings_falling"]
+
+
+def test_median_pe_with_two_years_of_backup_prices():
+    rows = annual_table(facts_from(company(start_year=2015, years=11)))
+    eps = {r["fy_end"][:4]: r["eps_diluted"] for r in rows}
+    # Massive's free plan: only the last 2 year-ends have prices, at a P/E of 40
+    hist = [(f"{y}-12-01", eps[str(y)] * 40) for y in (2024, 2025)]
+    ph = PriceHistory("T", 1, "2025-12-31", hist, [], "Massive (backup)")
+    assert buffett.median_pe(rows, ph) is None                       # 10-year checks still need 3+ points
+    assert buffett.median_pe(rows, ph, min_points=2) == pytest.approx(40)
