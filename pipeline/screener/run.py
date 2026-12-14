@@ -34,7 +34,7 @@ log = logging.getLogger("screener")
 
 ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_TREASURY = 0.045
-TABLE_VERSION = 9
+TABLE_VERSION = 10
 MODULES = ("buffett", "lynch", "young", "compounders", "smith", "sleep", "akre")
 _COMMON = ("listed", "skipped_time_budget", "no_10k", "excluded_type", "no_price", "below_min_cap", "scored", "error")
 STATUSES = {"buffett": _COMMON + ("too_short_or_losses",), "lynch": _COMMON + ("too_short", "losing_money"),
@@ -648,7 +648,7 @@ def main(argv=None) -> int:
             res = young_buffett.evaluate(young_buffett.Inputs(
                 ticker=listing.ticker, name=name, kind=prof.kind, rows=rows, price=ph.price, price_as_of=ph.as_of,
                 market_cap=mcap, ttm=ttm, exchange=listing.exchange, sector=prof.sic_description,
-                restatements=prof.restatement_8k,
+                restatements=prof.restatement_8k, sic=prof.sic,
             ))
             if changed:
                 res["warnings"].append(changed)

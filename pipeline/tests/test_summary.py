@@ -68,3 +68,10 @@ def test_compounders_view_and_wording():
     assert any(x.startswith("Sales slipping") for x in s["catch"])
     # a compounder alone earns a box
     assert summary.build(None, None, None, c)["verdict_line"] == "Rated a buy by the Compounders rules."
+
+
+def test_fund_manager_gets_fee_business_catch_not_lender_catch():
+    from screener import summary
+    y = {"ticker": "HN", "verdict_rank": 1, "verdict": "Bargain", "sector_group": "Financials", "sic": 6282, "metrics": []}
+    out = summary._catches(None, None, y)
+    assert out[0].startswith("Fund manager") and not any(c.startswith("Financial company") for c in out)
