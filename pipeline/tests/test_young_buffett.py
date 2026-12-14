@@ -99,3 +99,19 @@ def test_price_failure_share_blocks_rate_limited_runs():
     limited = {"no_price": 1437, "scored": 965, "below_min_cap": 286}
     assert price_failure_share(healthy) < MAX_PRICE_FAILURES < price_failure_share(limited)
     assert price_failure_share({}) == 0.0
+
+
+def test_asset_manager_tangible_book_counts_only_current_assets():
+    from screener.young_buffett import tangible_book
+    r = {"equity": 100.0, "goodwill": 0, "intangibles": None, "total_assets": 110.0, "current_assets": 25.0}
+    assert tangible_book(r) == 100.0                 # ordinary company: unchanged
+    assert tangible_book(r, sic=6282) == 15.0        # fund manager: purchased contracts don't count
+
+
+def test_split_intangibles_are_summed():
+    from screener.financials import _derive
+    keys = ["eps_diluted", "net_income", "shares_diluted", "gross_profit", "revenue", "cost_of_revenue", "lt_debt_total",
+            "lt_debt_noncurrent", "lt_debt_current", "short_debt", "operating_cash_flow", "capex"]
+    r = {k: None for k in keys} | {"_filed": {}, "intangibles": None, "intangibles_finite": 5.0, "intangibles_indefinite": 80.0}
+    _derive([r])
+    assert r["intangibles"] == 85.0

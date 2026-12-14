@@ -85,7 +85,11 @@ FIELDS: dict[str, tuple[str, list[str], str, str]] = {
     "short_debt": ("us-gaap", ["ShortTermBorrowings", "CommercialPaper", "DebtCurrent"], "USD", INSTANT),
     "inventory": ("us-gaap", ["InventoryNet", "InventoryGross", "RetailRelatedInventoryMerchandise"], "USD", INSTANT),
     "goodwill": ("us-gaap", ["Goodwill"], "USD", INSTANT),
-    "intangibles": ("us-gaap", ["IntangibleAssetsNetExcludingGoodwill", "FiniteLivedIntangibleAssetsNet"], "USD", INSTANT),
+    "intangibles": ("us-gaap", ["IntangibleAssetsNetExcludingGoodwill"], "USD", INSTANT),
+    # Companies that split intangibles into finite- and indefinite-lived (e.g. purchased fund management
+    # contracts) are summed in _derive.
+    "intangibles_finite": ("us-gaap", ["FiniteLivedIntangibleAssetsNet"], "USD", INSTANT),
+    "intangibles_indefinite": ("us-gaap", ["IndefiniteLivedIntangibleAssetsExcludingGoodwill"], "USD", INSTANT),
     "shares_outstanding": ("us-gaap", ["CommonStockSharesOutstanding"], "shares", INSTANT),
     # Banks
     "net_interest_income": ("us-gaap", ["InterestIncomeExpenseNet", "InterestIncomeExpenseAfterProvisionForLoanLoss"], "USD", DURATION),
@@ -219,6 +223,8 @@ def _derive(rows: list[dict]) -> None:
             r["total_liabilities"] = r["total_assets"] - r["equity_incl_nci"]
         else:
             r["total_liabilities"] = None
+        if r.get("intangibles") is None and (r.get("intangibles_finite") is not None or r.get("intangibles_indefinite") is not None):
+            r["intangibles"] = (r.get("intangibles_finite") or 0) + (r.get("intangibles_indefinite") or 0)
         r["free_cash_flow"] = (r["operating_cash_flow"] - (r["capex"] or 0)) if r["operating_cash_flow"] is not None else None
 
 

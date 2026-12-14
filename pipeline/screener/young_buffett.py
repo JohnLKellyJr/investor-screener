@@ -65,6 +65,7 @@ class Inputs:
     exchange: str = ""
     sector: str = ""
     restatements: list | None = None
+    sic: int | None = None
 
 
 def is_financial_sic(sic) -> bool:
@@ -97,10 +98,18 @@ def ncav(r) -> float | None:
     return ca - tl
 
 
-def tangible_book(r) -> float | None:
+ASSET_MANAGER_SIC = {6282}   # investment advice: fund managers
+
+
+def tangible_book(r, sic=None) -> float | None:
     if r.get("equity") is None:
         return None
-    return r["equity"] - (r.get("goodwill") or 0) - (r.get("intangibles") or 0)
+    tb = r["equity"] - (r.get("goodwill") or 0) - (r.get("intangibles") or 0)
+    if sic in ASSET_MANAGER_SIC and r.get("total_assets") is not None and r.get("current_assets") is not None:
+        # A fund manager's long-term assets are mostly purchased fund contracts and goodwill, which some
+        # tag in ways the SEC data misses; they can vanish when clients leave, so count only current assets.
+        tb = min(tb, r["equity"] - (r["total_assets"] - r["current_assets"]))
+    return tb
 
 
 def normal_earnings(rows, ttm) -> float | None:
@@ -191,7 +200,7 @@ def evaluate(inp: Inputs) -> dict:
                     band(pe, 8, 12, higher_is_better=False) if pe is not None else POOR,
                     f"{pe:.1f}" if pe is not None else "No earnings",
                     "Ideal ≤8 · OK ≤12 · Poor above (earnings: lower of 3-year average and last 12 months)"))
-    tb = tangible_book(last)
+    tb = tangible_book(last, inp.sic)
     p_tb = (mcap / tb) if (mcap and tb and tb > 0) else None
     M.append(metric("price_to_tangible_book", "Price ÷ tangible book", cat, p_tb,
                     band(p_tb, 1.0, 1.5, higher_is_better=False) if p_tb is not None else POOR,

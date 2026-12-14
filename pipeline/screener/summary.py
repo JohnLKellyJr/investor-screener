@@ -56,6 +56,8 @@ DOWN_KEYS = {"recent_trend", "recent_earnings"}   # "down {d}": show the drop wi
 FINANCIAL_CATCH = ("Financial company: profits ride on borrowed money and the credit cycle, which is why the "
                    "whole sector trades at low P/Es. One bad year (loan losses, a housing slump, a catastrophe) "
                    "can undo several good ones, so a low P/E here is normal, not a sure bargain.")
+ASSET_MANAGER_CATCH = ("Fund manager: revenue is a fee on clients' money, which can be withdrawn at any time. It rises and "
+                       "falls with markets and fund flows, and the industry is losing ground to low-fee index funds.")
 MORTGAGE_CATCH = ("Mortgage and surety insurers were hit hard in the 2008 housing crash. The 10 years of data here "
                   "cover only good years for housing, so this record has not been tested by a downturn.")
 
@@ -195,7 +197,9 @@ def _catches(b: dict | None, l: dict | None, y: dict | None, c: dict | None = No
             out.append(text)
 
     base = b or l or y or c or s or sl or ak
-    if base.get("sector_group") == "Financials":
+    if base.get("sic") == 6282:   # investment advice: a fee business, not a lender
+        add(ASSET_MANAGER_CATCH)
+    elif base.get("sector_group") == "Financials":
         add(FINANCIAL_CATCH)
         if base.get("sic") == 6351:
             add(MORTGAGE_CATCH)
