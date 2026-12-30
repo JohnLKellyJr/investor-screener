@@ -251,7 +251,7 @@
         <div class="lb-main">${d ? marketCards(d) : ""}<div class="grid board">${cols}</div></div>
         ${agree}
       </div>
-      <p class="note">Buffett column: Wonderful companies (quality score 80+) that passed every knockout, best price first. Young Buffett column: net-nets, Graham bargains, then cheap stocks with one trap flag (shown), from US stocks over $50M. Compounders column: small companies ($50M–$10B) with high returns on capital, fast sales and earnings growth and a P/E of 35 or less, candidates first; housing, fashion and cyclical industries are left out. Terry Smith column: good companies (quality score 80+: high returns on capital, high margins, real cash, little debt, growth, better than their industry) at a fair free cash flow yield first, then the pricey ones. Chuck Akre column: companies standing on all three legs (extraordinary business, talented management, reinvestment runway), fair price first. Nick Sleep column: growing companies that keep margins flat and pass savings to customers ("scale economies shared"), fair price first. Lynch column: strong stories (score 80+) that are undervalued or fairly priced, best story first; P/Es under 6 are left out until you check why they are so cheap. Druckenmiller column: markets (ETFs, gold, T-bills, bitcoin) with a macro tailwind and a rising price, then those with a rising price alone. Each stock column shows at most 3 companies from one sector, so cheap banks and insurers can't fill a list; the full tables keep them all.${state.hidden.size ? ` Hiding ${state.hidden.size} sector(s); change this on a module page.` : ""}</p>
+      <p class="note">Buffett column: Wonderful companies (quality score 80+) that passed every knockout, best price first. Young Buffett column: net-nets, Graham bargains, then cheap stocks with one trap flag (shown), from US stocks over $50M. Compounders column: small companies ($50M–$10B) with high returns on capital, fast sales growth and a P/E of 30 or less, candidates (50%+ gross margins, under $2B) first; housing, fashion and cyclical industries are left out. Terry Smith column: good companies (quality score 80+: high returns on capital, high margins, real cash, little debt, growth, better than their industry) at a fair free cash flow yield first, then the pricey ones. Chuck Akre column: companies standing on all three legs (extraordinary business, talented management, reinvestment runway), fair price first. Nick Sleep column: growing companies that keep margins flat and pass savings to customers ("scale economies shared"), fair price first. Lynch column: strong stories (score 80+) that are undervalued or fairly priced, best story first; P/Es under 6 are left out until you check why they are so cheap. Druckenmiller column: markets (ETFs, gold, T-bills, bitcoin) with a macro tailwind and a rising price, then those with a rising price alone. Each stock column shows at most 3 companies from one sector, so cheap banks and insurers can't fill a list; the full tables keep them all.${state.hidden.size ? ` Hiding ${state.hidden.size} sector(s); change this on a module page.` : ""}</p>
 `;
   }
 
@@ -928,7 +928,7 @@
       </div>`;
   }
 
-  // ------------------------------------------------------------------ Compounders (10× in 10–15 years, after Christopher Mayer)
+  // ------------------------------------------------------------------ Compounders (10× in 10–15 years, rules based on past winners)
   const COMPOUND_TONE = { "Compounder candidate": "good", "Compounder in the making": "good", "Great engine, wait for price": "mid",
     "Fast grower, returns unproven": "mid", "Off your list": "neutral", "Not a compounder setup": "bad" };
   const COMPOUND_SHORT = { "Compounder candidate": "Candidate", "Compounder in the making": "Compounder" };
@@ -955,12 +955,12 @@
     const c = d.counts || {};
     const v = c.verdicts || {};
     app.innerHTML = `${crumbs}
-      <h1 class="co">${avatar("compounders", true)}<span>Compounders <span class="muted" style="font-weight:500">10× in 10–15 years, after Christopher Mayer</span></span></h1>
-      <p class="lede">${esc(d.question)} The rules come from Christopher Mayer's <i>100 Baggers</i>, a study of the 365 US stocks that returned 100-to-1 between 1962 and 2014; the same traits drive smaller multi-baggers, so the target here is 10×. Most winners started small, earned high returns on capital for years, reinvested those profits to grow sales and earnings per share, and were bought at a P/E that left room to rise: earnings growth and a higher multiple, the "twin engines". This is a hunting list, not a buy list. <a href="https://github.com/JohnLKellyJr/investor-screener/blob/main/docs/modules/compounders.md" target="_blank" rel="noopener">Read the rules</a>.</p>
+      <h1 class="co">${avatar("compounders", true)}<span>Compounders <span class="muted" style="font-weight:500">10× in 10–15 years, based on past winners</span></span></h1>
+      <p class="lede">${esc(d.question)} The cutoffs come from what real 10× stocks looked like before they took off, and from a check of about 800 profitable companies on this site: which traits came before strong earnings growth, and which didn't. Winners tended to start small and sensibly priced. The ones that kept compounding paired high returns on capital and fast sales growth with gross margins of 50% or more. This is a hunting list, not a buy list. <a href="https://github.com/JohnLKellyJr/investor-screener/blob/main/docs/modules/compounders.md" target="_blank" rel="noopener">Read the rules</a>.</p>
       <div class="grid stats">
         <div class="card stat"><div class="label">Stocks scored</div><div class="value">${d.companies.length}</div><div class="sub">${esc((d.universe || {}).description || "")}</div></div>
         <div class="card stat"><div class="label">Both engines running</div><div class="value">${c.twin_engines ?? 0}</div><div class="sub">ROIC 15%+, sales growth 12%+ and EPS growth 10%+ a year</div></div>
-        <div class="card stat"><div class="label">Candidates and compounders</div><div class="value">${(v["Compounder candidate"] || 0) + (v["Compounder in the making"] || 0)}</div><div class="sub">${v["Compounder candidate"] || 0} candidate${(v["Compounder candidate"] || 0) === 1 ? "" : "s"} under $2B with no red flags</div></div>
+        <div class="card stat"><div class="label">Candidates and compounders</div><div class="value">${(v["Compounder candidate"] || 0) + (v["Compounder in the making"] || 0)}</div><div class="sub">${v["Compounder candidate"] || 0} candidate${(v["Compounder candidate"] || 0) === 1 ? "" : "s"} under $2B with 50%+ gross margins and no red flags</div></div>
         <div class="card stat"><div class="label">Data updated</div><div class="value" style="font-size:20px">${fmtDate(d.generated_at)}</div><div class="sub">SEC filings and insider reports, end-of-day prices</div></div>
       </div>
       <div class="card section playbook"><h2>How to use a list like this</h2><ul>
@@ -985,7 +985,7 @@
           <th class="sortable num" data-sort="pe">P/E</th>
           <th class="sortable num" data-sort="insider_pct" title="Owned by officers and directors (from their SEC filings in the last year; a lower bound)">Insiders own</th>
           <th class="sortable num" data-sort="market_cap">Market cap</th></tr></thead><tbody></tbody></table></div>
-        <p class="note">Within each verdict, stocks with the fewest red flags come first, then the highest score (start small 10%, return on capital 25%, growth 30%, price 15%, owners and balance sheet 20%). Banks, insurers, REITs and utilities are left out because return on capital doesn't fit them. "Off your list" holds housing, fashion and clothing, and cyclical industries (oil, mining, metals, chemicals, autos, airlines and similar), which you said you avoid; semiconductors are kept.</p>
+        <p class="note">Within each verdict, stocks with the fewest red flags come first, then the highest score (start small 15%, return on capital 20%, pricing power 10%, growth 20%, price 20%, owners and balance sheet 15%). Banks, insurers, REITs and utilities are left out because return on capital doesn't fit them. "Off your list" holds housing, fashion and clothing, and cyclical industries (oil, mining, metals, chemicals, autos, airlines and similar), which you said you avoid; semiconductors are kept.</p>
       </div>`;
     app.querySelectorAll(".chip").forEach((b) => b.addEventListener("click", () => { state.compoundersFilter = b.dataset.v || null; renderCompounders(); }));
     document.getElementById("q").addEventListener("input", (e) => { state.compoundersSearch = e.target.value; fillCompounders(d); });
@@ -1079,13 +1079,13 @@
       ${(c.notes || []).filter((n) => c.off_list && n.startsWith(c.off_list)).map((n) => `<div class="warn">${esc(n)}</div>`).join("")}
       ${flags.map((w) => `<div class="warn">⚠ ${esc(w)}</div>`).join("")}
       <div class="grid stats">
-        <div class="card stat"><div class="label">Compounder score</div><div class="value">${c.score.toFixed(0)} / 100</div><div class="sub">Small 10% · returns 25% · growth 30% · price 15% · owners and debt 20%</div></div>
+        <div class="card stat"><div class="label">Compounder score</div><div class="value">${c.score.toFixed(0)} / 100</div><div class="sub">Small 15% · returns 20% · pricing power 10% · growth 20% · price 20% · owners and debt 15%</div></div>
         <div class="card stat"><div class="label">Return on invested capital</div><div class="value">${pct(c.roic, 0)}</div><div class="sub">5-year median · gross margin ${pct(c.gross_margin, 0)}</div></div>
         <div class="card stat"><div class="label">Growth engine</div><div class="value">${pct(c.revenue_growth, 0)}</div><div class="sub">Sales a year over 5 years · EPS ${pct(c.eps_growth, 0)} a year · P/E ${num(c.pe, 1)}</div></div>
         <div class="card stat"><div class="label">Years to 10× at this pace</div><div class="value">${yrs == null ? "–" : Math.round(yrs)}</div>
           <div class="sub">${yrs == null ? "Needs steady growth of 3%+ a year" : `If earnings keep growing ${pct(c.growth_used, 0)} a year and the P/E holds; 10× would be a ${money(c.target_cap)} company`}</div></div>
       </div>
-      <div class="card section"><h2>Mayer's tests</h2>
+      <div class="card section"><h2>Compounder tests</h2>
         <div class="table-wrap"><table class="metrics"><thead><tr><th>Test</th><th class="num">Value</th><th>Rating</th><th>Rule</th></tr></thead><tbody>${metricRows}</tbody></table></div>
       </div>
       <div class="card section"><h2>History</h2>
@@ -1093,7 +1093,7 @@
         <th class="num">ROIC</th><th class="num">Invested capital</th></tr></thead><tbody>${hist}</tbody></table></div>
       </div>
       <div class="grid two section">
-        <div class="card"><h2>Before you buy</h2><p class="note" style="margin-top:-6px">Questions Mayer would want answered. The screen can't.</p><ul class="checks">${manual}</ul></div>
+        <div class="card"><h2>Before you buy</h2><p class="note" style="margin-top:-6px">Questions the screen can't answer.</p><ul class="checks">${manual}</ul></div>
         <div class="card"><h2>Notes</h2>${(c.notes || []).filter((n) => !(c.off_list && n.startsWith(c.off_list))).map((n) => `<p class="note">${esc(n)}</p>`).join("") || '<p class="muted small">No data warnings.</p>'}
           <p class="note">ROIC = after-tax operating profit ÷ (debt + equity − cash). Insider ownership counts shares officers and directors reported in SEC Forms 3, 4 and 5 over the last year, so it can miss people who didn't file. Prices: ${esc(c.price_source || "–")}. Financials: SEC EDGAR XBRL.</p></div>
       </div>`;

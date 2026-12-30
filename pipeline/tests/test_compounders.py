@@ -41,6 +41,30 @@ def test_expensive_engine_waits_for_price():
     assert res["verdict"] == "Great engine, wait for price"
 
 
+def test_candidate_needs_pricing_power():
+    rows = grower(gm=0.35)
+    res = hb.evaluate(inputs(rows, mcap=rows[-1]["net_income"] * 15))
+    assert res["twin_engines"] and res["verdict"] == "Compounder in the making"
+    for r in rows:
+        r["gross_profit"] = r["revenue"]      # cost of sales not tagged: not a real 100% margin
+    res = hb.evaluate(inputs(rows, mcap=rows[-1]["net_income"] * 15))
+    assert res["gross_margin"] is None and res["verdict"] == "Compounder in the making"
+
+
+def test_ten_percent_sales_growth_is_too_slow():
+    rows = grower(g=0.10)
+    res = hb.evaluate(inputs(rows, mcap=rows[-1]["net_income"] * 12))
+    assert res["verdict"] == "Not a compounder setup"
+
+
+def test_rebound_eps_growth_is_not_ideal_and_fcf_prefers_ttm():
+    rows = grower(g=0.45)
+    res = hb.evaluate(inputs(rows, mcap=1000.0, ttm={"net_income": 80.0, "operating_cash_flow": 90.0, "capex": 30.0}))
+    m = {x["key"]: x for x in res["metrics"]}
+    assert m["eps_growth"]["rating"] == "OK"
+    assert m["fcf_yield"]["value"] == pytest.approx(0.06) and m["fcf_yield"]["rating"] == "Ideal"
+
+
 def test_slow_low_return_company_is_not_a_setup():
     rows = grower(g=0.02, margin=0.04, gm=0.20)
     res = hb.evaluate(inputs(rows, mcap=rows[-1]["net_income"] * 15))

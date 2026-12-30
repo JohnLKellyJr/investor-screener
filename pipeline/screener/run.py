@@ -309,7 +309,7 @@ def write_compounders_output(out_dir: Path, results: list[dict], meta: dict) -> 
     payload = {
         "module": "compounders",
         "title": "Compounders",
-        "question": "Could this small company grow 10-fold in 10–15 years: high returns on capital, reinvested for years, at a sensible price?",
+        "question": "Could this small company grow 10-fold in 10–15 years: high returns on capital, fast sales growth and pricing power, at a sensible price?",
         **meta,
         "counts": {**meta.get("counts", {}), "verdicts": verdicts, "twin_engines": sum(1 for r in rows if r.get("twin_engines"))},
         "verdict_order": list(compounders.VERDICTS),

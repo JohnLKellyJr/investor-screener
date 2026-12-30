@@ -1,22 +1,15 @@
 """Compounders module: small companies that could grow 10-fold in 10–15 years.
 
-Follows docs/modules/compounders.md. Every threshold is in this file. The traits come from
-Christopher Mayer's "100 Baggers" (2015), which studied the 365 US stocks that returned 100-to-1
-from 1962 to 2014 (after Thomas Phelps's "100 to 1 in the Stock Market", 1972). The same traits
-drive smaller multi-baggers, so the target here is a more realistic 10×. Inputs are the same
-annual table, last-12-months figures, price and market cap the other modules use, plus the
-shares officers and directors reported owning (SEC Forms 3, 4 and 5). No extra price calls.
-
-What it looks for, in Mayer's words:
-- Start small: "acorns grow into oak trees." Mayer's 100-baggers typically began small, around $500M.
-- High returns on capital, kept up for years: the business can reinvest and still earn a lot.
-- Growth in sales and earnings per share, from that reinvestment.
-- "The twin engines": earnings growth plus a higher P/E later. A reasonable P/E today leaves
-  room for the second engine; a sky-high one can work against you.
-- Owner-operators: managers with a big stake act like owners.
-- Then "buy right and hold on": 10× in 12 years is about 21% a year; in 15 years, about 17%.
+Follows docs/modules/compounders.md. Every threshold is in this file. The cutoffs come from what
+past winners looked like before they took off, not from round numbers:
+- published studies of real multi-baggers (Yartseva 2025, Alta Fox 2020, Jenga 2023, Mayer 2015)
+  and one that compares winners with losers (Bessembinder 2020);
+- our own check in pipeline/research/compounders_check.py: of about 800 profitable companies in data/,
+  which traits in 2019, 2020 and 2021 came before strong earnings growth to 2025, and which did not.
 
 It is a hunting list, not a buy list. Most stocks on it will not go up 10-fold.
+Inputs are the same annual table, last-12-months figures, price and market cap the other modules
+use, plus the shares officers and directors reported owning (SEC Forms 3, 4 and 5).
 """
 from __future__ import annotations
 
@@ -37,7 +30,15 @@ COMPOUNDER_SCORE = 65
 GROWTH_CAP = 0.40           # "years to 10×" uses at most this growth rate
 TARGET = 10                 # 10× in 10–15 years needs about 17–26% a year
 
-CATEGORY_WEIGHTS = {"Start small": 10, "Return on capital": 25, "Growth engine": 30, "Price": 15, "Owners and balance sheet": 20}
+ENGINE_ROIC = 0.15
+ENGINE_REVENUE = 0.12
+ENGINE_EPS = 0.10
+PRICING_POWER = 0.50        # gross margin; engines above this were the ones that kept compounding
+CANDIDATE_PE = 25
+MAX_PE = 30                 # 82% of Alta Fox's winners started under 30x (or had no forecast)
+
+CATEGORY_WEIGHTS = {"Start small": 15, "Return on capital": 20, "Pricing power": 10, "Growth engine": 20, "Price": 20,
+                    "Owners and balance sheet": 15}
 
 VERDICTS = {
     "Compounder candidate": 1,
@@ -117,6 +118,14 @@ def invested_capital(r) -> float | None:
     return r["equity"] + (r.get("total_debt") or 0) - (r.get("cash") or 0)
 
 
+def free_cash_flow(last, ttm) -> float | None:
+    """Cash from operations minus capital spending: last 12 months, else the last annual report."""
+    t = ttm or {}
+    if t.get("operating_cash_flow") is not None and t.get("capex") is not None:
+        return t["operating_cash_flow"] - t["capex"]
+    return last.get("free_cash_flow")
+
+
 def years_to_10x(g) -> float | None:
     """Years for a 10-fold gain if earnings grow at g a year and the P/E stays where it is."""
     if g is None or g < 0.03:
@@ -175,54 +184,40 @@ def evaluate(inp: Inputs) -> dict:
     cat = "Start small"
     M.append(metric("size", "Market cap", cat, mcap,
                     NA if mcap is None else IDEAL if mcap <= SMALL_CAP else OK if mcap <= MID_CAP else POOR,
-                    money(mcap), "Ideal ≤$1B · OK ≤$2B · Poor above (Mayer's 100-baggers typically started near $500M)"))
+                    money(mcap), "Ideal ≤$1B · OK ≤$2B · Poor above (past US ten-baggers started at a median of $348M)"))
 
     cat = "Return on capital"
     roic_med = median(roic[-5:])
     M.append(metric("roic", "Return on invested capital (5-year median)", cat, roic_med, band(roic_med, 0.20, 0.12),
                     pct(roic_med, 0), "Ideal ≥20% · OK ≥12% · Poor below (after-tax operating profit ÷ debt + equity − cash)"))
-    recent = _clean(roic[-2:])
-    recent_avg = sum(recent) / len(recent) if recent else None
-    hold = (recent_avg / roic_med) if (recent_avg is not None and roic_med and roic_med > 0) else None
-    M.append(metric("roic_holding", "Returns holding up (last 2 years vs 5-year median)", cat, hold,
-                    NA if hold is None else IDEAL if hold >= 0.95 else OK if hold >= 0.8 else POOR,
-                    None if recent_avg is None else f"{pct(recent_avg, 0)} recently",
-                    "Ideal at or above the median · OK within 20% · Poor lower (high returns must last)"))
+
+    cat = "Pricing power"
     gm = (last["gross_profit"] / last["revenue"]) if (last.get("gross_profit") is not None and last.get("revenue")) else None
-    M.append(metric("gross_margin", "Gross margin", cat, gm, band(gm, 0.40, 0.25), pct(gm, 0),
-                    "Ideal ≥40% · OK ≥25% · Poor below (pricing power); n/a when not reported"))
+    if gm is not None and gm >= 0.995:   # cost of sales not tagged separately, so 100% is not a real margin
+        gm = None
+    M.append(metric("gross_margin", "Gross margin", cat, gm, NA if gm is None else IDEAL if gm >= PRICING_POWER else OK, pct(gm, 0),
+                    "Ideal ≥50% · OK below (many winners had ordinary margins); n/a when not reported"))
 
     cat = "Growth engine"
     rev_g = cagr(six[0].get("revenue"), six[-1].get("revenue"), len(six) - 1)
     M.append(metric("revenue_growth", "Revenue growth (5 years, per year)", cat, rev_g,
-                    band(rev_g, 0.15, 0.08) if rev_g is not None else POOR, pct(rev_g, 1),
-                    "Ideal ≥15% · OK ≥8% · Poor below"))
+                    band(rev_g, 0.20, ENGINE_REVENUE) if rev_g is not None else POOR, pct(rev_g, 1),
+                    "Ideal ≥20% · OK ≥12% · Poor below"))
     eps_g = smoothed_cagr([r.get("eps_diluted") for r in six])
     M.append(metric("eps_growth", "Earnings per share growth (5 years, per year)", cat, eps_g,
-                    band(eps_g, 0.15, 0.08) if eps_g is not None else POOR, pct(eps_g, 1) if eps_g is not None else "No steady earnings",
-                    "Ideal ≥15% · OK ≥8% · Poor below (per share, so dilution counts)"))
-    ic0, ic1 = invested_capital(six[0]), invested_capital(six[-1])
-    ic_g = cagr(ic0, ic1, len(six) - 1)
-    if ic_g is None and ic1 is not None and ic1 <= 0:
-        ic_m = metric("reinvestment", "Capital reinvested (growth in invested capital)", cat, None, NA,
-                      "Needs little capital", "Ideal ≥12% a year · OK ≥5% · Poor below (growth must come from reinvesting profits)",
-                      "More cash than debt plus equity: an asset-light business, not scored")
-    else:
-        ic_m = metric("reinvestment", "Capital reinvested (growth in invested capital)", cat, ic_g,
-                      band(ic_g, 0.12, 0.05) if ic_g is not None else NA, pct(ic_g, 1),
-                      "Ideal ≥12% a year · OK ≥5% · Poor below (growth must come from reinvesting profits)")
-    M.append(ic_m)
-    prev_rev = rows[-2].get("revenue") if len(rows) >= 2 else None
-    yoy = (last["revenue"] / prev_rev - 1) if (last.get("revenue") and prev_rev and prev_rev > 0) else None
-    M.append(metric("recent_growth", "Revenue growth, latest year", cat, yoy, band(yoy, 0.15, 0.05) if yoy is not None else NA,
-                    pct(yoy, 1), "Ideal ≥15% · OK ≥5% · Poor below (is the engine still running?)"))
+                    POOR if eps_g is None or eps_g < 0 else IDEAL if ENGINE_EPS <= eps_g <= 0.40 else OK, pct(eps_g, 1) if eps_g is not None else "No steady earnings",
+                    "Ideal 10–40% · OK 0–10%, or above 40% (often a rebound from a bad year) · Poor falling"))
 
     cat = "Price"
     earn = latest_earnings(rows, inp.ttm)
     pe = (mcap / earn) if (mcap and earn and earn > 0) else None
-    M.append(metric("pe", "P/E (last 12 months)", cat, pe, band(pe, 20, 35, higher_is_better=False) if pe is not None else POOR,
+    M.append(metric("pe", "P/E (last 12 months)", cat, pe, band(pe, 18, MAX_PE, higher_is_better=False) if pe is not None else POOR,
                     f"{pe:.1f}" if pe is not None else "No earnings",
-                    "Ideal ≤20 · OK ≤35 · Poor above (room for the second engine: a higher P/E later)"))
+                    "Ideal ≤18 · OK ≤30 · Poor above (leaves room for a higher P/E later)"))
+    fcf = free_cash_flow(last, inp.ttm)
+    fy = (fcf / mcap) if (fcf is not None and mcap) else None
+    M.append(metric("fcf_yield", "Free cash flow yield", cat, fy, band(fy, 0.05, 0.02) if fy is not None else NA, pct(fy, 1),
+                    "Ideal ≥5% · OK ≥2% · Poor below (free cash flow after capital spending ÷ market cap)"))
 
     cat = "Owners and balance sheet"
     oi = (inp.ttm or {}).get("operating_income")
@@ -250,13 +245,14 @@ def evaluate(inp: Inputs) -> dict:
     off = off_list_reason(inp.sic)
     g_for_years = min([g for g in (rev_g, eps_g) if g is not None], default=None)
     yrs = years_to_10x(g_for_years)
-    engines = bool(roic_med and roic_med >= 0.15 and rev_g and rev_g >= 0.12 and eps_g and eps_g >= 0.10)
+    engines = bool(roic_med and roic_med >= ENGINE_ROIC and rev_g and rev_g >= ENGINE_REVENUE and eps_g and eps_g >= ENGINE_EPS)
+    pricing_power = gm is not None and gm >= PRICING_POWER
     if off:
         verdict = "Off your list"
-    elif engines and s >= CANDIDATE_SCORE and pe is not None and pe <= 25 and mcap and mcap <= MID_CAP and not flags:
+    elif engines and pricing_power and s >= CANDIDATE_SCORE and pe is not None and pe <= CANDIDATE_PE and mcap and mcap <= MID_CAP and not flags:
         verdict = "Compounder candidate"
-    elif (s >= COMPOUNDER_SCORE and roic_med and roic_med >= 0.12 and rev_g and rev_g >= 0.08
-          and pe is not None and pe <= 35 and len(flags) <= 1):
+    elif (s >= COMPOUNDER_SCORE and roic_med and roic_med >= 0.12 and rev_g and rev_g >= ENGINE_REVENUE
+          and pe is not None and pe <= MAX_PE and len(flags) <= 1):
         verdict = "Compounder in the making"
     elif engines and len(flags) <= 1:
         verdict = "Great engine, wait for price"
@@ -275,7 +271,7 @@ def evaluate(inp: Inputs) -> dict:
         "latest_fiscal_year": last.get("fy"), "years_of_data": len(rows),
         "metrics": M, "score": round(s, 1), "verdict": verdict, "verdict_rank": VERDICTS[verdict],
         "flags": flags, "off_list": off, "twin_engines": engines,
-        "roic": roic_med, "revenue_growth": rev_g, "eps_growth": eps_g, "pe": pe, "gross_margin": gm,
+        "roic": roic_med, "revenue_growth": rev_g, "eps_growth": eps_g, "pe": pe, "gross_margin": gm, "pricing_power": pricing_power, "fcf_yield": fy,
         "insider_pct": next((m["value"] for m in M if m["key"] == "insider_ownership"), None),
         "years_to_10x": yrs, "growth_used": min(g_for_years, GROWTH_CAP) if g_for_years is not None else None,
         "target_cap": mcap * TARGET if mcap else None,
