@@ -17,7 +17,7 @@ A free-data screener for the US market that ranks stocks, ETFs, T-bills and gold
 |---|---|---|---|
 | **Warren Buffett** | Quality value: wonderful company at a fair price. Includes the "Buffett Indicator" market temperature gauge | US stocks | [docs/modules/buffett.md](docs/modules/buffett.md) |
 | **Peter Lynch** | Growth at a reasonable price, with his 6 stock categories | US stocks | [docs/modules/lynch.md](docs/modules/lynch.md) |
-| **Compounders** (10× in 10–15 years; traits from Christopher Mayer's *100 Baggers*) | Small companies with high, lasting returns on capital, reinvested to grow sales and EPS, at a sensible P/E: the "twin engines" | US stocks $50M–$10B | [docs/modules/compounders.md](docs/modules/compounders.md) |
+| **Compounders** (10× in 10–15 years; cutoffs based on past multi-baggers) | Small companies with high returns on capital, fast sales growth and pricing power, at a sensible P/E | US stocks $50M–$10B | [docs/modules/compounders.md](docs/modules/compounders.md) |
 | **Terry Smith** (Fundsmith) | Quality growth: "buy good companies, don't overpay, do nothing". High returns on capital, high margins, real cash, little debt, better than the rest of its industry, at a fair free cash flow yield | US stocks ≥ $300M | [docs/modules/terry_smith.md](docs/modules/terry_smith.md) |
 | **Chuck Akre** | The three-legged stool: extraordinary business, talented management, reinvestment runway | US stocks ≥ $300M | [docs/modules/chuck_akre.md](docs/modules/chuck_akre.md) |
 | **Nick Sleep** (Nomad) | "Scale economies shared": growing companies that pass cost savings to customers; doesn't need high margins | US stocks ≥ $300M | [docs/modules/nick_sleep.md](docs/modules/nick_sleep.md) |
